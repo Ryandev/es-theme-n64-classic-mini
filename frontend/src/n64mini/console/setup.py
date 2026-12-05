@@ -7,6 +7,8 @@ with a version:
 - ``file``: one file in the bundle copied to a path under ``/userdata``, for config files that
   live in folders other things share (``es_systems_n64.cfg``, an event script, the service);
 - ``es-settings``: the engine's settings merged into ``es_settings.cfg`` (``es_settings.py``);
+- ``hostname``: the console's network name in ``batocera.conf``, set only over Batocera's own
+  (AC-S11);
 - ``port``: a native port, downloaded from a pinned URL, rejected unless its SHA-256 matches,
   and unpacked into a private folder, with any ``extras`` (more pinned archives) beside it. A port
   with a ``game`` then follows its recipe (``recipe.py``): the owner's ROM, preparation commands,
@@ -42,6 +44,7 @@ from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, Literal, cast
 
+from n64mini.console import batocera_conf
 from n64mini.console import es_settings as es
 from n64mini.console import recipe as rc
 from n64mini.console.engine import Engine
@@ -69,8 +72,11 @@ _SHA_RE: Final = re.compile(r"[0-9a-f]{64}")
 _FORMATS: Final = ("tar.gz", "zip")
 CONTENT: Final = "content"  # a version that is the hash of the bundled source
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
+HOSTNAME_KEY: Final = "system.hostname"
+BATOCERA_HOSTNAME: Final = "BATOCERA"  # Batocera's own, also used when the setting is missing
+_HOSTNAME_RE: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
-type Kind = Literal["files", "file", "es-settings", "port"]
+type Kind = Literal["files", "file", "es-settings", "port", "hostname"]
 # Which components a run covers: those the engine reads only at start-up ("stopped", applied while
 # it's suspended: it writes its whole settings back as it quits, ViewController::saveState), the
 # rest ("live", with progress on screen), or both (no engine running at all).
@@ -112,6 +118,7 @@ class Component:
     recipe: rc.Recipe | None = None  # port: how it's prepared and listed
     settings: tuple[tuple[str, es.Value], ...] = ()  # es-settings: name, value
     only_system: str = ""  # es-settings: the one system left visible
+    hostname: str = ""  # hostname: the console's name
     restart_engine: bool = False  # the engine reads it only at start-up: set up while it's stopped
 
     @property
@@ -206,6 +213,11 @@ def _component(raw: dict[str, object]) -> Component:
         return _es_settings(name, version, raw, restart=restart)
     if kind == "port":
         return _port(name, version, raw)
+    if kind == "hostname":
+        host = str(raw.get("hostname", ""))
+        if not _HOSTNAME_RE.fullmatch(host):
+            raise SetupError(f"{name}: hostname {host!r} isn't a valid network name")
+        return Component(name, "hostname", version, batocera_conf.PATH, hostname=host)
     raise SetupError(f"{name}: unknown kind {kind!r}")
 
 
@@ -413,6 +425,8 @@ def version_of(comp: Component, bundle: Path, userdata: Path, es_dir: Path = ES_
         raise SetupError(f"{comp.name}: a port's version must be its release, not {CONTENT!r}")
     if comp.kind == "es-settings":
         return es.version(_wanted_settings(comp, userdata, es_dir))
+    if comp.kind == "hostname":
+        return hashlib.sha256(comp.hostname.encode()).hexdigest()[:16]
     return content_version(bundle / comp.source, comp.executable)
 
 
@@ -445,7 +459,26 @@ def paths_for(comp: Component, userdata: Path) -> rc.Paths:
     )
 
 
+def named(conf_text: str, hostname: str) -> str:
+    """``batocera.conf`` naming the console ``hostname``, unless the owner has named it (AC-S11).
+
+    Only Batocera's own name is replaced: the setting missing (Batocera then uses ``BATOCERA``)
+    or ``BATOCERA``. A name of the owner's stays, and so does a blank value, which leaves the name
+    to DHCP (``S08connman``, ``S26system``).
+    """
+    current = batocera_conf.get(conf_text, HOSTNAME_KEY)
+    if current not in {None, BATOCERA_HOSTNAME}:
+        return conf_text
+    return batocera_conf.put(conf_text, HOSTNAME_KEY, hostname)
+
+
 def _build(comp: Component, bundle: Path, new: Path, userdata: Path, opts: Options) -> None:
+    if comp.kind == "hostname":
+        conf = userdata / comp.target
+        text = conf.read_text(encoding="utf-8") if conf.is_file() else ""
+        new.write_text(named(text, comp.hostname), encoding="utf-8")
+        _set_modes(new, ())
+        return
     if comp.kind == "es-settings":
         try:
             es.merge(userdata / comp.target, _wanted_settings(comp, userdata, opts.es_dir), new)

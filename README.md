@@ -40,12 +40,25 @@ save slots. To regenerate both, run `uv run python tools/readme_screenshots.py` 
 explains the setup.
 
 ### Carousel
-Charcoal console bars, the three top-bar options (Settings, Showcase/Full Library, background
-music), the selection frame and the four suspend-point dots. Games with a native port installed
+Charcoal console bars, the four top-bar options (Settings, Showcase/Full Library, background
+music, GameSlate), the selection frame and the four suspend-point dots. Games with a native port installed
 also get a `PORT` pill, and the middle top-bar button (or `F3`) switches between your full library
 and the 30-game Showcase, with a short drop-down toast.
 
 ![Carousel](docs/screenshots/theme_carousel_full.png)
+
+### GameSlate
+The phone button at the end of the top bar opens a panel for GameSlate,
+a second-screen companion that reads the running game and serves a map, items and hints to a phone.
+It ships with the console but stays off until you turn it on there with `A`. While it's on, the
+panel shows a QR code of its address on your network. Batocera remembers the choice across
+restarts, as one of its own services.
+
+The console calls itself `N64MINI` on your network, so phones that support `.local` names can
+also use `http://n64mini.local:4310/` (setup leaves a name you've chosen alone). For a bookmark
+that keeps working, reserve the console's IP address in your router's DHCP settings. Otherwise
+the router can hand it a new one after a restart, and GameSlate's saved settings on your phone
+stay with the old address.
 
 ### Suspend Point List
 `D-Pad Down` on the carousel opens the four-slot drawer. The physical **Reset** button

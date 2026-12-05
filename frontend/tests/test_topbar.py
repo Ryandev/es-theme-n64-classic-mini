@@ -21,6 +21,7 @@ from PIL import Image
 from n64mini.console import flip, library, showcase, strip
 from n64mini.console import topbar as tb
 from n64mini.console.engine import EngineError
+from n64mini.console.gameslate import GameSlateError, State, Urls
 from n64mini.console.suspend import XImage
 
 if TYPE_CHECKING:
@@ -195,6 +196,35 @@ class _FakeLibrary:
     def mute_engine_music(self) -> None:
         self.calls.append("mute")
 
+    def refresh_topbar(self) -> None:
+        self.calls.append("refresh topbar")
+
+
+@dataclass
+class _FakeSlate:
+    """A `tb.Switch`: GameSlate's state, set by the test; records what was asked of it."""
+
+    installed: bool = True
+    on: bool = False
+    lan: str | None = "http://192.168.1.42:4310/"
+    answers: list[bool] = field(default_factory=list[bool])  # answering(), in turn; then True
+    fail: str | None = None
+    calls: list[str] = field(default_factory=list[str])
+
+    def state(self) -> State:
+        up = self.on and not self.answers
+        return State(self.installed, self.on, up, Urls(self.lan, "http://batocera.local:4310/"))
+
+    def set_on(self, *, on: bool) -> None:
+        self.calls.append(f"set on={on}")
+        if self.fail is not None:
+            raise GameSlateError(self.fail)
+        self.on = on
+
+    def answering(self) -> bool:
+        self.calls.append("answering?")
+        return self.answers.pop(0) if self.answers else True
+
 
 @dataclass
 class _FakeKeys:
@@ -227,10 +257,10 @@ class _FakeProc:
 
 
 def _frames(userdata: Path, *, lit_pixel: int = 5) -> None:
-    """Pocket frames 0-2: grey, each with its own button's pixel `lit_pixel` (in its third) red."""
+    """Pocket frames 0-3: grey, each with its own button's pixel `lit_pixel` (its quarter) red."""
     d = userdata / strip.TOPBAR
     d.mkdir(parents=True, exist_ok=True)
-    for idx in range(3):
+    for idx in range(tb.BUTTONS):
         img = Image.new("RGBA", (W, H), (36, 39, 44, 255))
         x0, _ = tb.button_columns(idx, W)
         img.putpixel((x0 + lit_pixel, 0), (255, 0, 0, 255))
@@ -253,6 +283,7 @@ class _Rig:
     spawned: list[Callable[[], None]]
     slept: list[float]
     procs: list[_FakeProc]
+    slate: _FakeSlate
 
 
 def _rig(tmp_path: Path, *, now: list[float] | None = None) -> _Rig:
@@ -273,8 +304,11 @@ def _rig(tmp_path: Path, *, now: list[float] | None = None) -> _Rig:
     drawer = tb.Drawer(popen=popen)
     spawned: list[Callable[[], None]] = []
     slept: list[float] = []
-    topbar = tb.Topbar(overlay, library, keys, drawer, spawn=spawned.append, sleep=slept.append)
-    return _Rig(display, library, keys, drawer, topbar, spawned, slept, procs)
+    slate = _FakeSlate()
+    topbar = tb.Topbar(
+        overlay, library, keys, drawer, slate, spawn=spawned.append, sleep=slept.append
+    )
+    return _Rig(display, library, keys, drawer, topbar, spawned, slept, procs, slate)
 
 
 def _no_pactl(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
@@ -291,12 +325,14 @@ def _ev(kind: int, code: int, value: int) -> evdev.InputEvent:
 def test_boxes_scale_to_the_screen_and_clicks_find_their_button() -> None:
     assert tb.scale_box(tb.POCKET_BOX, (1280, 720)) == tb.POCKET_BOX
     assert tb.scale_box(tb.POCKET_BOX, (1920, 1080)) == (705, 15, 512, 110)
-    assert [tb.button_at(x, 40) for x in (470, 591, 592, 687, 688, 811)] == [0, 0, 1, 1, 2, 2]
+    edges = (470, 559, 560, 639, 640, 719, 720, 811)
+    assert [tb.button_at(x, 40) for x in edges] == [0, 0, 1, 1, 2, 2, 3, 3]
     assert tb.button_at(469, 40) is None
     assert tb.button_at(812, 40) is None
     assert tb.button_at(500, 9) is None
     assert tb.button_at(500, 84) is None
-    assert [tb.button_columns(i, 341) for i in range(3)] == [(0, 113), (113, 227), (227, 341)]
+    quarters = [tb.button_columns(i, 341) for i in range(tb.BUTTONS)]
+    assert quarters == [(0, 85), (85, 170), (170, 255), (255, 341)]
 
 
 @pytest.mark.parametrize(
@@ -319,12 +355,12 @@ def test_the_carousel_is_recognised_by_its_bar_and_title_pill(
 
 
 def test_only_the_lit_buttons_own_highlight_is_drawn_over_the_live_bar() -> None:
-    size = (6, 1)
-    backdrop = bytes(range(24))
-    unlit = b"\x00" * 24
+    size = (8, 1)
+    backdrop = bytes(range(32))
+    unlit = b"\x00" * 32
     lit = bytearray(unlit)
-    lit[4:8] = b"\x01\x02\x03\x04"  # pixel 1: in button 0's third (pixels 0-1)
-    lit[16:20] = b"\x09\x09\x09\x09"  # pixel 4: button 2's third, not 0's
+    lit[4:8] = b"\x01\x02\x03\x04"  # pixel 1: in button 0's quarter (pixels 0-1)
+    lit[16:20] = b"\x09\x09\x09\x09"  # pixel 4: button 2's quarter, not 0's
     lit[0:4] = b"\x00\x00\x00\x77"  # pixel 0: alpha alone differs: not a highlight
     out = tb.compose_pocket(backdrop, bytes(lit), unlit, 0, size)
     assert out == backdrop[:4] + b"\x01\x02\x03\x04" + backdrop[8:]
@@ -371,11 +407,12 @@ def test_starting_replaces_only_other_top_bar_daemons(tmp_path: Path) -> None:
 # ------------------------------------------------------------------ X11
 
 
-def test_the_x11_display_opens_parks_the_pointer_and_makes_two_hidden_windows() -> None:
+def test_the_x11_display_opens_parks_the_pointer_and_makes_its_hidden_windows() -> None:
     x11 = _FakeX11(size=(1920, 1080))
     d = tb.X11Display(x11)
     assert d.size == (1920, 1080)
-    assert x11.windows == [(705, 15, 512, 110), (708, 124, 504, 141)]
+    # The pocket, the toast and the GameSlate panel (AC-T22).
+    assert x11.windows == [(705, 15, 512, 110), (708, 124, 504, 141), (600, 168, 720, 744)]
     warp = x11.XWarpPointer.calls[0]
     assert warp[-2:] == (1919, 1079)
     assert "XMapRaised" not in x11.log
@@ -672,6 +709,26 @@ def test_the_toggles_switch_the_library_and_music_and_log_failures(
     lib.toggle_music()
     assert "music toggle: read-only" in capsys.readouterr().err
 
+    # GameSlate was switched (AC-T22): the top-bar art is redrawn, then the cards follow it.
+    redrawn: list[Path] = []
+    sent: list[bool] = []
+
+    def redraw(userdata: Path) -> bool:
+        redrawn.append(userdata)
+        if len(redrawn) > 1:
+            raise strip.StripError("no brand.png")
+        return True
+
+    def sync(_self: tb.LibrarySync, *, music_only: bool = False) -> None:
+        sent.append(music_only)
+
+    monkeypatch.setattr(strip, "sync_topbar", redraw)
+    monkeypatch.setattr(tb.LibrarySync, "sync", sync)
+    lib.refresh_topbar()
+    lib.refresh_topbar()  # the art can't be drawn: logged, and the cards are still sent
+    assert (redrawn, sent) == ([tmp_path, tmp_path], [True, True])
+    assert "top-bar art: no brand.png" in capsys.readouterr().err
+
 
 # ------------------------------------------------------------------ drawer
 
@@ -726,7 +783,7 @@ def test_up_opens_the_bar_left_right_move_and_down_closes(tmp_path: Path) -> Non
     assert t.key(ecodes.KEY_UP)
     assert (t.open, t.selected, rig.topbar.overlay.pocket_shown) == (True, 0, 0)
     assert t.key(ecodes.KEY_LEFT)
-    assert t.selected == 2  # wraps round
+    assert t.selected == 3  # wraps round, to the GameSlate button
     assert t.key(ecodes.KEY_RIGHT)
     assert t.selected == 0
     assert t.key(ecodes.KEY_Q)  # any other key is swallowed while the bar is open
@@ -793,6 +850,149 @@ def test_keys_go_to_the_open_drawer_and_its_exit_decides_what_follows(tmp_path: 
     assert rig.spawned
     rig.spawned[-1]()
     assert rig.library.calls[-1] == "sync music"
+
+
+# ------------------------------------------------------------------ the GameSlate panel
+
+
+def _panel(rig: _Rig) -> bytes:
+    return rig.display.shown["panel"]
+
+
+def _up(t: tb.Topbar) -> bool:
+    """Whether the panel is open (read through a call: each assert reads it afresh)."""
+    return t.panel_open
+
+
+def _switch(t: tb.Topbar) -> tuple[bool, str | None, bool]:
+    """The switch's progress: busy, the panel's note, a redraw due."""
+    return t.busy, t.panel_note, t.panel_dirty
+
+
+def test_the_fourth_button_opens_the_gameslate_panel(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    t = rig.topbar
+    assert t.key(ecodes.KEY_UP)
+    assert t.key(ecodes.KEY_LEFT)  # from Settings, Left wraps round to GameSlate
+    assert t.selected == tb.BUTTONS - 1
+    assert not t.captured or t.open
+    assert t.key(ecodes.KEY_ENTER)
+    assert (t.open, _up(t), t.captured) == (False, True, True)
+    assert "pocket" not in rig.display.shown  # the bar closes; the panel is over the carousel
+    _, _, w, h = tb.PANEL_BOX
+    assert len(_panel(rig)) == w * h * 4
+    assert rig.slate.calls == []  # opening it only reads the state
+    t.click(600, 40)  # the panel is up: clicks on the bar do nothing
+    assert rig.library.calls == []
+    assert t.key(ecodes.KEY_ESC)
+    assert not _up(t)
+    assert "panel" not in rig.display.shown
+    assert not t.captured
+    t.click(760, 40)  # a click on the phone opens it too
+    assert _up(t)
+    t.close_panel()
+    t.command(["gameslate"])  # and the command FIFO (VM tooling)
+    assert _up(t)
+    t.command(["suspend"])  # a Reset's drawer clears the panel off the screen first
+    assert not _up(t)
+    assert rig.display.shown == {}
+    assert len(rig.procs) == 1
+
+
+def test_in_the_panel_a_toggles_and_b_closes(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    t = rig.topbar
+    t.open_panel()
+    off = _panel(rig)
+    for other in (ecodes.KEY_Q, ecodes.KEY_LEFT, ecodes.KEY_UP, ecodes.KEY_F3):
+        assert t.key(other)  # swallowed: the engine never sees it
+    assert (rig.keys.events, rig.library.calls, rig.spawned) == ([], [], [])
+    assert t.key(ecodes.KEY_ENTER)
+    assert _switch(t)[:2] == (True, "Turning on...")
+    assert _panel(rig) != off  # the panel says so at once
+    assert t.key(ecodes.KEY_SPACE)  # pressed again while it's switching: nothing more
+    assert len(rig.spawned) == 1
+    t.close_panel()
+    t.open_panel()  # closed and opened again mid-switch: it still says so
+    assert _switch(t)[:2] == (True, "Turning on...")
+    rig.spawned.pop()()
+    assert rig.slate.calls == ["set on=True", "answering?"]
+    assert rig.library.calls == ["refresh topbar"]  # the phone icon turns green
+    assert _switch(t)[:2] == (False, None)
+    for press in (ecodes.KEY_Z, ecodes.KEY_A, ecodes.BTN_SOUTH):
+        assert t.key(press)
+        rig.spawned.pop()()
+    assert rig.slate.calls[2:] == ["set on=False", "set on=True", "answering?", "set on=False"]
+    for close in (ecodes.KEY_DOWN, ecodes.KEY_ESC, ecodes.KEY_BACKSPACE, ecodes.KEY_B):
+        t.open_panel()
+        assert t.key(close)
+        assert not _up(t)
+    t.open_panel()
+    router = tb.Router(t, rig.keys, lambda: (0.0, 0.0))
+    router.pad(_ev(ecodes.EV_KEY, ecodes.BTN_EAST, 1))  # a pad's B
+    assert not _up(t)
+    t.open_panel()
+    router.keyboard(_ev(ecodes.EV_KEY, ecodes.KEY_RIGHT, 2))  # a held key's repeat: kept back
+    assert rig.keys.events == []
+
+
+def test_turning_gameslate_on_redraws_the_panel_once_it_answers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig = _rig(tmp_path)
+    t = rig.topbar
+    rig.slate.answers = [False, False, True]
+    t.open_panel()
+    t.key(ecodes.KEY_ENTER)
+    turning = _panel(rig)
+    rig.spawned.pop()()
+    assert rig.slept == [tb.ANSWER_POLL_S] * 2
+    assert _switch(t)[2]  # the worker never draws: the next frame does
+    assert _panel(rig) == turning
+    t.tick()
+    assert not _switch(t)[2]
+    answered = _panel(rig)
+    assert answered != turning
+    t.tick()  # nothing new: no redraw
+    assert _panel(rig) == answered
+
+    rig.slate.on = False
+    rig.slate.answers = [False] * tb.ANSWER_TRIES  # it never answers
+    t.key(ecodes.KEY_ENTER)
+    rig.spawned.pop()()
+    assert "not answering after 15 s" in capsys.readouterr().err
+
+    rig.slate.on = False
+    rig.slate.fail = "batocera-services enable gameslate failed (1): no"
+    t.key(ecodes.KEY_ENTER)
+    rig.spawned.pop()()
+    assert _switch(t)[1] == "Couldn't turn it on: see the log"
+    assert "gameslate: batocera-services enable gameslate failed (1): no" in capsys.readouterr().err
+    assert rig.slate.calls[-1] == "set on=True"  # no waiting for a daemon that wasn't started
+    t.tick()
+    t.close_panel()
+    t.open_panel()
+    assert _switch(t)[1] is None  # the failure is forgotten once the panel has closed
+
+    t.panel_dirty = True
+    rig.display.pill = None  # the engine left the carousel (a game started)
+    t.tick()
+    assert not _up(t)
+    assert "panel" not in rig.display.shown
+
+
+def test_a_missing_gameslate_is_logged_and_nothing_toggles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig = _rig(tmp_path)
+    t = rig.topbar
+    rig.slate.installed = False
+    t.open_panel()
+    shown = _panel(rig)
+    assert t.key(ecodes.KEY_ENTER)
+    assert (rig.spawned, rig.slate.calls, _switch(t)[0]) == ([], [], False)
+    assert _panel(rig) == shown
+    assert "GameSlate isn't installed" in capsys.readouterr().err
 
 
 def test_a_click_presses_the_button_under_it(tmp_path: Path) -> None:

@@ -1,16 +1,17 @@
 """``n64mini-topbar``: the daemon behind the carousel's top bar and its D-Pad shortcuts.
 
-On the carousel, D-Pad Up opens the top bar's three buttons (Settings, Showcase/Full, music;
-AC-T16, AC-T21): Left/Right move, A or Enter presses, Down or B closes. D-Pad Down, or a Reset
-inside a game (``n64mini.console.reset`` writes ``suspend`` to the command FIFO), opens the
+On the carousel, D-Pad Up opens the top bar's four buttons (Settings, Showcase/Full, music,
+GameSlate; AC-T16, AC-T21, AC-T22): Left/Right move, A or Enter presses, Down or B closes. The
+GameSlate button opens a panel with GameSlate's switch and the QR code a phone scans. D-Pad Down, or
+a Reset inside a game (``n64mini.console.reset`` writes ``suspend`` to the command FIFO), opens the
 Suspend Point List drawer (AC-T13). Every other key passes straight through to EmulationStation.
 
 The daemon grabs the keyboards so it sees each key first, re-sends the ones it doesn't use through
-a virtual keyboard, and draws the highlighted pocket and the Showcase/Full toast in two small X11
-windows over the engine. It replaces any daemon already running.
+a virtual keyboard, and draws the highlighted pocket, the Showcase/Full toast and the GameSlate
+panel in small X11 windows over the engine. It replaces any daemon already running.
 
 Runs on the console: X11 through ``ctypes``, input through Batocera's ``evdev``, Pillow for the
-pocket and toast images.
+pocket, toast and panel images.
 """
 
 from __future__ import annotations
@@ -34,9 +35,10 @@ import evdev
 from evdev import ecodes
 from PIL import Image
 
-from n64mini.console import library, showcase, strip
+from n64mini.console import gameslate_panel, library, showcase, strip
 from n64mini.console.engine import Engine, EngineError
 from n64mini.console.flip import SELECTED_FILE
+from n64mini.console.gameslate import GameSlate, GameSlateError, State
 from n64mini.console.showcase import GAME_RE, element_text, entry_path
 from n64mini.console.suspend import XImage
 
@@ -47,6 +49,7 @@ USERDATA: Final = Path("/userdata")
 CMD_FIFO: Final = Path("/var/run/n64mini-topbar.cmd")
 PID_FILE: Final = Path("/var/run/n64mini-topbar.pid")
 THEME_ART: Final = Path("themes/n64-classic-mini/art")  # under the userdata folder
+THEME_FONTS: Final = Path("themes/n64-classic-mini/fonts")
 ROM_SUFFIXES: Final = frozenset({".z64", ".n64", ".v64"})
 # A daemon from before this module ran as `python3 -c '# n64mini-topbar-daemon ...'`.
 DAEMON_MARKERS: Final = (b"n64mini-topbar-daemon", b"-m\0n64mini.console.topbar")
@@ -56,14 +59,19 @@ DRAWER_START_GAME: Final = 10  # the drawer's exit code for "start the game" (su
 
 # Where things are on the 1280x720 design (AC-T21); scaled to the real screen.
 DESIGN: Final = (1280, 720)
-POCKET_BOX: Final = (470, 10, 341, 73)  # x, y, w, h: the recessed pocket and its three buttons
-TOAST_BOX: Final = (472, 83, 336, 94)  # the drop-down toast under the middle button
-BUTTON_EDGES: Final = (592, 688)  # x where a click moves from one button to the next
+POCKET_BOX: Final = (470, 10, 341, 73)  # x, y, w, h: the recessed pocket and its four buttons
+TOAST_BOX: Final = (472, 83, 336, 94)  # the drop-down toast under the pocket
+PANEL_BOX: Final = (400, 112, 480, 496)  # the GameSlate panel over the carousel (AC-T22)
+BUTTONS: Final = 4  # Settings, Showcase/Full, music, GameSlate
+MUSIC_BUTTON: Final = 2
+BUTTON_EDGES: Final = (560, 640, 720)  # x where a click moves from one button to the next
+ANSWER_TRIES: Final = 60  # how long a started GameSlate gets to answer: 60 x 0.25 s
+ANSWER_POLL_S: Final = 0.25
 BAR_PROBE: Final = (200, 40)  # a top-bar pixel
 PILL_PROBE: Final = (300, 105)  # the selected title's white pill, under the bar
 
 Screen = Literal["carousel", "other"]
-Window = Literal["pocket", "toast"]
+Window = Literal["pocket", "toast", "panel"]
 Box = tuple[int, int, int, int]
 RGB = tuple[int, int, int]
 
@@ -167,8 +175,8 @@ def swap_red_blue(buf: bytes) -> bytes:
 
 
 def button_columns(index: int, width: int) -> tuple[int, int]:
-    """The x range of button ``index``'s third of the pocket."""
-    return index * width // 3, (index + 1) * width // 3
+    """The x range of button ``index``'s quarter of the pocket."""
+    return index * width // BUTTONS, (index + 1) * width // BUTTONS
 
 
 def compose_pocket(
@@ -337,7 +345,7 @@ class X11Display:
     """The engine's X display, through Xlib."""
 
     def __init__(self, x11: ctypes.CDLL, name: bytes = b":0.0") -> None:
-        """Open the display and create the pocket and toast windows (unmapped)."""
+        """Open the display and create the pocket, toast and panel windows (unmapped)."""
         _bind_x11(x11)
         self.x11 = x11
         self.dpy = x11.XOpenDisplay(name)
@@ -356,6 +364,7 @@ class X11Display:
         self.windows = {
             "pocket": self._window(scale_box(POCKET_BOX, self.size)),
             "toast": self._window(scale_box(TOAST_BOX, self.size)),
+            "panel": self._window(scale_box(PANEL_BOX, self.size)),
         }
 
     def _window(self, box: Box) -> _XWindow:
@@ -430,7 +439,7 @@ class X11Display:
 
 @dataclass(slots=True)
 class Overlay:
-    """The highlighted pocket and the Showcase/Full toast, over the engine's top bar."""
+    """The highlighted pocket, the Showcase/Full toast and the GameSlate panel, over the engine."""
 
     display: Display
     userdata: Path
@@ -438,6 +447,8 @@ class Overlay:
     pocket_shown: int | None = None
     toast_until: float | None = None
     backdrop: bytes | None = None
+    panel_backdrop: bytes | None = None
+    panel_shown: bool = False
 
     def screen(self) -> Screen:
         """What the engine is showing."""
@@ -455,14 +466,14 @@ class Overlay:
         return swap_red_blue(img.tobytes())
 
     def show_pocket(self, index: int) -> None:
-        """Highlight button ``index`` (0 Settings, 1 Showcase/Full, 2 music)."""
+        """Highlight button ``index`` (0 Settings, 1 Showcase/Full, 2 music, 3 GameSlate)."""
         box = scale_box(POCKET_BOX, self.display.size)
         if self.pocket_shown is None:
             self.backdrop = self.display.grab(box)  # the live bar, before our window covers it
         lit = self._frame(index, box[2:])
         if lit is None:
             return
-        unlit = self._frame((index + 1) % 3, box[2:])
+        unlit = self._frame((index + 1) % BUTTONS, box[2:])
         self.display.show("pocket", compose_pocket(self.backdrop, lit, unlit, index, box[2:]))
         self.pocket_shown = index
 
@@ -504,6 +515,29 @@ class Overlay:
     def toast_expired(self) -> bool:
         """Whether a toast is up and its time is over."""
         return self.toast_until is not None and self.clock() >= self.toast_until
+
+    def show_panel(self, state: State, note: str | None = None) -> None:
+        """Draw the GameSlate panel for ``state`` (``note``: a toggle in progress or failed)."""
+        box = scale_box(PANEL_BOX, self.display.size)
+        size = box[2:]
+        if not self.panel_shown:
+            self.panel_backdrop = self.display.grab(box)  # the carousel, before the panel covers it
+        frame = (
+            Image.new("RGBA", size, (18, 20, 26, 255))
+            if self.panel_backdrop is None
+            else Image.frombytes("RGBA", size, swap_red_blue(self.panel_backdrop))
+        )
+        frame.putalpha(255)
+        panel = gameslate_panel.render(state, size, self.userdata / THEME_FONTS, note)
+        frame.alpha_composite(panel)
+        self.display.show("panel", swap_red_blue(frame.tobytes()))
+        self.panel_shown = True
+
+    def hide_panel(self) -> None:
+        """Remove the panel."""
+        self.display.hide("panel")
+        self.panel_shown = False
+        self.panel_backdrop = None
 
 
 # ------------------------------------------------------------------ library state
@@ -646,6 +680,14 @@ class LibrarySync:
             log(f"music toggle: {exc}")
         self.mute_engine_music()
 
+    def refresh_topbar(self) -> None:
+        """Redraw the top-bar art (GameSlate was switched) and point the cards at it."""
+        try:
+            strip.sync_topbar(self.userdata)
+        except (strip.StripError, OSError) as exc:
+            log(f"top-bar art: {exc}")
+        self.sync(music_only=True)
+
 
 # ------------------------------------------------------------------ the drawer
 
@@ -667,6 +709,26 @@ class Library(Protocol):
 
     def mute_engine_music(self) -> None:
         """Match the engine's music stream to the music setting."""
+        ...
+
+    def refresh_topbar(self) -> None:
+        """Redraw the top-bar art and bring the cards up to date."""
+        ...
+
+
+class Switch(Protocol):
+    """GameSlate's switch and state (AC-T22); `GameSlate` on the console."""
+
+    def state(self) -> State:
+        """What the panel shows, read now."""
+        ...
+
+    def set_on(self, *, on: bool) -> None:
+        """Turn it on or off (raises `GameSlateError`)."""
+        ...
+
+    def answering(self) -> bool:
+        """Whether its daemon serves its page."""
         ...
 
 
@@ -748,11 +810,23 @@ class Topbar:
     library: Library
     keys: KeyOut
     drawer: Drawer
+    gameslate: Switch
     spawn: Callable[[Callable[[], None]], None] = start_thread
     sleep: Callable[[float], None] = time.sleep
     open: bool = False
     selected: int = 0
     last_screen: Screen = "other"
+    panel_open: bool = False
+    # The GameSlate switch runs in a worker thread, which never draws (Xlib isn't thread-safe):
+    # it sets these, and the next tick redraws the panel.
+    busy: bool = False
+    panel_note: str | None = None
+    panel_dirty: bool = False
+
+    @property
+    def captured(self) -> bool:
+        """Whether the daemon owns the screen: the bar, the panel or the drawer is up."""
+        return self.open or self.panel_open or self.drawer.open
 
     def _reap(self) -> None:
         rc = self.drawer.reap()
@@ -763,7 +837,7 @@ class Topbar:
 
     def show(self, index: int) -> None:
         """Open the top bar with button ``index`` highlighted."""
-        self.selected = index % 3
+        self.selected = index % BUTTONS
         self.open = True
         self.overlay.show_pocket(self.selected)
 
@@ -778,7 +852,58 @@ class Topbar:
             return
         self.overlay.hide_toast()
         self.close()
+        self.close_panel()
         self.drawer.start()
+
+    def open_panel(self) -> None:
+        """Show the GameSlate panel (AC-T22), read afresh: a changed address is never stale."""
+        self.overlay.hide_toast()
+        if not self.busy:
+            self.panel_note = None  # a failed switch's note lasts until the panel closes
+        self.panel_open = True
+        self.panel_dirty = False
+        self.overlay.show_panel(self.gameslate.state(), self.panel_note)
+
+    def close_panel(self) -> None:
+        """Close the GameSlate panel."""
+        if self.panel_open:
+            self.panel_open = False
+            self.overlay.hide_panel()
+
+    def toggle_gameslate(self) -> None:
+        """Turn GameSlate on or off, in a worker; the panel says so at once."""
+        if self.busy:
+            return
+        state = self.gameslate.state()
+        if not state.installed:
+            log("GameSlate isn't installed on this console: nothing to switch")
+            return
+        on = not state.on
+        self.busy = True
+        self.panel_note = "Turning on..." if on else "Turning off..."
+        self.overlay.show_panel(state, self.panel_note)
+        self.spawn(lambda: self._switch(on=on))
+
+    def _switch(self, *, on: bool) -> None:
+        """The worker: switch, redraw the top-bar art, then wait for a started daemon to answer."""
+        try:
+            self.gameslate.set_on(on=on)
+        except GameSlateError as exc:
+            log(f"gameslate: {exc}")
+            self.panel_note = f"Couldn't turn it {'on' if on else 'off'}: see the log"
+        else:
+            self.panel_note = None
+        self.busy = False
+        self.panel_dirty = True
+        self.library.refresh_topbar()
+        if not on or self.panel_note is not None:
+            return
+        for _ in range(ANSWER_TRIES):
+            if self.gameslate.answering():
+                self.panel_dirty = True
+                return
+            self.sleep(ANSWER_POLL_S)
+        log(f"gameslate: started, but not answering after {ANSWER_TRIES * ANSWER_POLL_S:.0f} s")
 
     def toggle_library(self) -> None:
         """Showcase <-> Full, with the toast, then bring the cards up to date."""
@@ -796,9 +921,17 @@ class Topbar:
             self.keys.tap(ecodes.KEY_SPACE)  # the engine's own menu
         elif index == 1:
             self.toggle_library()
-        else:
+        elif index == MUSIC_BUTTON:
             self.library.toggle_music()
             self.spawn(lambda: self.library.sync(music_only=True))
+        else:
+            self.open_panel()
+
+    def _key_in_panel(self, code: int) -> None:
+        if code in PRESS_KEYS:
+            self.toggle_gameslate()
+        elif code in CLOSE_KEYS:
+            self.close_panel()
 
     def _key_in_bar(self, code: int) -> None:
         if code == ecodes.KEY_LEFT:
@@ -820,6 +953,9 @@ class Topbar:
             if token is not None:
                 self.drawer.send(token)
             return True
+        if self.panel_open:
+            self._key_in_panel(code)
+            return True  # every other key is swallowed while the panel is up
         if self.open:
             self._key_in_bar(code)
             return True
@@ -837,6 +973,8 @@ class Topbar:
 
     def click(self, x720: float, y720: float) -> None:
         """A left click: press the top-bar button under it."""
+        if self.panel_open:
+            return  # the panel takes its keys only
         index = button_at(x720, y720)
         if index is not None and (self.open or self.overlay.screen() == "carousel"):
             self.selected = index
@@ -855,6 +993,9 @@ class Topbar:
                 self.open_drawer()
             elif word == "toggle":
                 self.toggle_library()
+            elif word == "gameslate":
+                self.close()
+                self.open_panel()
             elif self.drawer.open and word in DRAWER_TOKENS:
                 self.drawer.send(word)
             elif word in FIFO_KEYS:
@@ -879,9 +1020,13 @@ class Topbar:
                 self.overlay.hide_toast()
             if not self.open:
                 self.overlay.hide_pocket()
+            if self.panel_open and self.panel_dirty:
+                self.panel_dirty = False
+                self.overlay.show_panel(self.gameslate.state(), self.panel_note)
         else:
             self.overlay.hide_toast()
             self.close()
+            self.close_panel()
         self.last_screen = now
 
 
@@ -1015,7 +1160,7 @@ class Router:
             else:
                 self.keys.emit(ev.type, ev.code, 1)
         elif ev.value == REPEAT:
-            if ev.code not in self.held and not self.topbar.open:
+            if ev.code not in self.held and not (self.topbar.open or self.topbar.panel_open):
                 self.keys.emit(ev.type, ev.code, 2)
         elif ev.code in self.held:
             self.held.discard(ev.code)
@@ -1195,7 +1340,7 @@ def serve(topbar: Topbar, router: Router, inputs: Inputs, loop: Loop) -> None:
             if not _read(inputs.device(fd), handle):
                 poll.unregister(fd)
                 inputs.drop(fd)
-        inputs.hold_pads(want=topbar.open or topbar.drawer.open)
+        inputs.hold_pads(want=topbar.captured)
 
 
 def open_fifo(path: Path) -> int:
@@ -1249,7 +1394,7 @@ def build(console: Console) -> tuple[Topbar, Router, Inputs, int]:
     time.sleep(console.settle_s)
     overlay = Overlay(display, console.userdata)
     sync = console.make_library(console.userdata)
-    topbar = Topbar(overlay, sync, keys, Drawer(), spawn=console.spawn)
+    topbar = Topbar(overlay, sync, keys, Drawer(), GameSlate(console.userdata), spawn=console.spawn)
 
     def to_design() -> tuple[float, float]:
         x, y = display.pointer()

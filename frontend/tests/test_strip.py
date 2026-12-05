@@ -243,7 +243,7 @@ def test_sync_topbar_updates_brand_and_pocket_frames(tmp_path: Path) -> None:
     brand = Image.new("RGBA", (1280, 90), (0, 0, 0, 0))
     brand.putpixel((580, 20), (200, 150, 20, 255))  # gold pixel in library icon region
     brand.putpixel((581, 20), (40, 40, 40, 255))  # non-gold rim pixel in library icon region
-    brand.putpixel((680, 20), (20, 200, 80, 255))  # green pixel in music icon region
+    brand.putpixel((640, 20), (20, 200, 80, 255))  # green pixel in music icon region
     brand.putpixel((681, 20), (40, 40, 40, 255))  # non-green rim pixel in music icon region
     brand.save(brand_path)
     # Full library mode (no showcase.json) and music OFF (theme.full.wav exists)
@@ -251,12 +251,12 @@ def test_sync_topbar_updates_brand_and_pocket_frames(tmp_path: Path) -> None:
     (userdata / strip.MUSIC_FULL).write_bytes(b"wav")
     assert strip.sync_topbar(userdata)
     assert (brand_path.parent / "brand.orig.png").is_file()
-    for name in ("0", "1", "2"):
+    for name in ("0", "1", "2", "3"):
         raw = userdata / strip.TOPBAR / f"pocket-{name}.rgba"
         assert raw.is_file()
         assert len(raw.read_bytes()) == strip.POCKET_SIZE[0] * strip.POCKET_SIZE[1] * 4
     topbar_png = strip.topbar_brand_path(userdata)
-    assert topbar_png.name == "brand-0-0.png"
+    assert topbar_png.name == "brand-0-0-0.png"
     assert topbar_png.is_file()
     with Image.open(brand_path) as updated:
         rgba = updated.convert("RGBA")
@@ -265,7 +265,7 @@ def test_sync_topbar_updates_brand_and_pocket_frames(tmp_path: Path) -> None:
         assert isinstance(px_lib, tuple)
         assert len(px_lib) == 4
         assert px_lib[2] > px_lib[0]
-        px_mus = rgba.getpixel((680, 20))
+        px_mus = rgba.getpixel((640, 20))
         assert isinstance(px_mus, tuple)
         assert len(px_mus) == 4
         assert abs(px_mus[0] - px_mus[1]) <= 10
@@ -274,12 +274,12 @@ def test_sync_topbar_updates_brand_and_pocket_frames(tmp_path: Path) -> None:
     (userdata / strip.ROMS / "gamelist.xml.showcase.json").write_text("{}")
     (userdata / strip.MUSIC_FULL).unlink()
     assert strip.sync_topbar(userdata)
-    assert strip.topbar_brand_path(userdata).name == "brand-1-1.png"
+    assert strip.topbar_brand_path(userdata).name == "brand-1-1-0.png"
     assert strip.topbar_brand_path(userdata).is_file()
     with Image.open(brand_path) as restored:
         rgba2 = restored.convert("RGBA")
         assert rgba2.getpixel((580, 20)) == (200, 150, 20, 255)
-        assert rgba2.getpixel((680, 20)) == (20, 200, 80, 255)
+        assert rgba2.getpixel((640, 20)) == (20, 200, 80, 255)
 
 
 def test_sync_topbar_swaps_generated_showcase_and_full_icons(tmp_path: Path) -> None:
@@ -292,13 +292,13 @@ def test_sync_topbar_swaps_generated_showcase_and_full_icons(tmp_path: Path) -> 
 
     assert strip.sync_topbar(userdata)
     with Image.open(brand_path) as full_img:
-        assert full_img.convert("RGBA").getpixel((600, 41)) == (62, 158, 248, 255)
+        assert full_img.convert("RGBA").getpixel((560, 41)) == (62, 158, 248, 255)
 
     (userdata / strip.ROMS).mkdir(parents=True)
     (userdata / strip.ROMS / "gamelist.xml.showcase.json").write_text("{}")
     assert strip.sync_topbar(userdata)
     with Image.open(brand_path) as show_img:
-        assert show_img.convert("RGBA").getpixel((600, 41)) == (245, 190, 36, 255)
+        assert show_img.convert("RGBA").getpixel((560, 41)) == (245, 190, 36, 255)
 
 
 def test_clear_removes_strip_pngs_across_all_three_layers(tmp_path: Path) -> None:
@@ -324,3 +324,38 @@ def test_the_topbar_launcher_only_starts_the_gated_module() -> None:
     assert "python3 -m n64mini.console.topbar" in sh_text
     assert "python3 -c" not in sh_text
     assert len(sh_text.splitlines()) < 15  # a launcher, not a program
+
+
+def test_the_gameslate_icon_is_grey_while_it_is_off(tmp_path: Path) -> None:
+    """AC-T22: the phone is green while Batocera has the gameslate service enabled."""
+    userdata = tmp_path / "userdata"
+    brand_path = userdata / strip.THEME_BRAND
+    brand_path.parent.mkdir(parents=True)
+    brand = Image.new("RGBA", (1200, 82), (0, 0, 0, 0))
+    x0, y0, _, _ = strip.GAMESLATE_ICON
+    brand.putpixel((x0 + 2, y0 + 2), (20, 200, 80, 255))  # green, away from the slash
+    brand.save(brand_path)
+    conf = userdata / "system/batocera.conf"
+    conf.parent.mkdir(parents=True)
+
+    def phone() -> tuple[int, ...]:
+        with Image.open(brand_path) as img:
+            px = img.convert("RGBA").getpixel((x0 + 2, y0 + 2))
+        assert isinstance(px, tuple)
+        return px
+
+    assert strip.sync_topbar(userdata)  # no batocera.conf line at all: off
+    r, g, b, _ = phone()
+    assert abs(r - g) <= 10  # grey
+    assert abs(g - b) <= 10
+    assert strip.topbar_brand_path(userdata).name.endswith("-0.png")
+
+    conf.write_text("system.hostname=BATOCERA\nsystem.services=n64mini gameslate\n")
+    assert strip.sync_topbar(userdata)
+    assert phone() == (20, 200, 80, 255)  # green again, from the untouched original
+    assert strip.topbar_brand_path(userdata).name.endswith("-1.png")
+    assert strip.topbar_brand_path(userdata).is_file()
+
+    conf.write_text("system.services=n64mini\n")
+    assert strip.sync_topbar(userdata)
+    assert phone()[1] < 150

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import struct
 import wave
 from typing import TYPE_CHECKING
 
 from PIL import Image
 
+from n64mini.console import strip, topbar
 from n64mini.paths import DEFAULT_BRAND_TEXT, SVG_ASSETS_DIR, THEME_ART_DIR, brand_text, svg_asset
 from n64mini.theme_assets.background import BOTTOM_Y, TOP_H, build_background
 from n64mini.theme_assets.console_bar import (
@@ -410,3 +412,22 @@ def test_brand_uses_the_owners_svg_when_one_is_configured(
     )
     monkeypatch.setenv("N64MINI_SVG_N_LOGO", str(own))
     assert _px(build_brand(), (N_LOGO_CENTER_X, cy))[:3] == (255, 0, 255)
+
+
+def test_the_strip_and_the_generator_agree_on_the_icon_positions() -> None:
+    """AC-T21/AC-T22: four icons 80 px apart; the console's boxes and click edges follow them."""
+    assert ICON_X == strip.ICON_CENTRES  # the console keeps its own copy of the layout
+    assert [b - a for a, b in itertools.pairwise(ICON_X)] == [80, 80, 80]
+    assert len(ICON_X) == topbar.BUTTONS
+    for box, centre in zip(
+        (strip.LIBRARY_ICON, strip.MUSIC_ICON, strip.GAMESLATE_ICON), ICON_X[1:], strict=True
+    ):
+        x0, y0, x1, y1 = box
+        assert (x1 - x0, y1 - y0) == (64, 64)
+        assert (x0 + x1) // 2 == centre
+    brand_x = 40  # brand.png's place on the 1280x720 screen (the theme's top bar)
+    on_screen = [x + brand_x for x in ICON_X]
+    assert list(topbar.BUTTON_EDGES) == [(a + b) // 2 for a, b in itertools.pairwise(on_screen)]
+    brand = build_brand()
+    phone = ICON_X[3]
+    assert any(_px(brand, (phone - 10, y))[1] > 150 for y in range(20, 60))  # a green LED phone

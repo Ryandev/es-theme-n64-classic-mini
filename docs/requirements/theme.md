@@ -557,9 +557,10 @@ in `system.md`), and only this module may use it.
 The top bar (`TOP_H = 92`, 12.78% of 720p) and bottom bar (`BOTTOM_Y = 630`, 90 px = 12.50% of
 720p, matching the NES/SNES Classic Mini bar heights) share the same molded N64 charcoal vertical
 gradient (`(74, 78, 86)` to `(46, 49, 55)`). The top bar (`art/brand.png`) features a recessed
-centre pocket (`470..810, 10..82`) holding the three flat LED-highlighted option icons (Settings
-cog, Showcase/Full library toggle swapping between the Gold Star `art/icon_showcase.png` and
-Cyan-Blue Fanned 3-Card Hand `art/icon_full.png`, and BG music toggle) and places the 3D cube
+centre pocket (`470..810, 10..82`) holding the four flat LED-highlighted option icons, 80 px
+apart (Settings cog, Showcase/Full library toggle swapping between the Gold Star
+`art/icon_showcase.png` and Cyan-Blue Fanned 3-Card Hand `art/icon_full.png`, BG music toggle, and
+the GameSlate phone of AC-T22) and places the 3D cube
 emblem on the right (`frames.build_cube_emblem`, horizontally aligned at `x = 1158` with the red
 Power LED below). The emblem is original and generic (no marks, DEC-5): an isometric cube with
 one colour per face and `64` on each visible face. The owner's own `n_logo.svg` replaces it when
@@ -576,6 +577,61 @@ can still swap in `local/brand.png` or `local/console.png` when present.
 - **Status:** done (Tier-1 preview, 2026-11-11: original cube emblem; the 43.1 VM look of 2026-11-09 predates it and needs repeating)
 - **Verify:** gate, look
 - **Tests:** `test_n64_theme.py::test_the_console_is_its_own_layer_the_bundle_can_swap`, `test_theme_assets.py::test_top_and_bottom_bars_share_console_gradient_and_reference_heights`, `test_theme_assets.py::test_committed_svgs_and_console_port_grouping`, `test_theme_assets.py::test_library_icons_and_dropdown_toasts_distinguish_showcase_and_full`, `test_theme_assets.py::test_cube_emblem_has_one_colour_per_face_and_64_on_each`, `test_theme_assets.py::test_brand_uses_the_owners_svg_when_one_is_configured`, `test_strip.py::test_sync_topbar_swaps_generated_showcase_and_full_icons`, `test_topbar.py::test_pressing_each_button`, `test_topbar.py::test_the_pocket_highlights_one_button_over_a_backdrop_taken_once`, `test_topbar.py::test_the_toast_drops_over_the_screen_and_expires`
+
+### AC-T22: GameSlate is switched on and paired from the top bar
+
+[GameSlate](https://github.com/Ryandev/gameslate) is the owner's second-screen companion: a
+daemon on the console reads the running game's memory and serves a phone web app (map, items,
+missions, hints). It ships with the console (system.md AC-S10) and is **off until the owner turns
+it on**. The owner's design (2026-12-04): a toggle in the UI that is remembered, and a QR code to
+scan with a phone that opens its browser at GameSlate.
+
+- **A fourth top-bar button,** after music: a phone icon, green while GameSlate is on, grey with a
+  slash while it's off (the music icon's treatment). `Left`/`Right` wrap over four buttons.
+- **Pressing it opens the GameSlate panel** over the carousel (design box `400, 112, 480, 496`):
+  - **On:** a QR code of `http://<LAN IP>:4310/`, that URL in text, and `http://<hostname>.local:4310/`
+    under it (`n64mini.local` once setup has named the console, system AC-S11), then a tip to
+    reserve the console's address on the router, with `(A) Turn off  (B) Close`. Until the daemon answers on port 4310 the status line
+    says it's starting; the panel redraws once it answers.
+  - **Off:** no QR code, and `(A) Turn on  (B) Close`.
+  - **Not installed** (no GameSlate on the console): says so; `A` does nothing but log it.
+  - **No network** (no LAN address): says so instead of a QR code.
+  - `A` (`Enter`, `Space`, `Z`, a pad's `A`) toggles; `B` (`Esc`, `Backspace`, `Down`, a pad's `B`)
+    closes. Every other key is swallowed. A pad is held while the panel is open, as for the bar.
+- **On/off is Batocera's own service switch,** not a setting of ours: on is
+  `batocera-services enable gameslate` then `start`, off is `stop` then `disable`. Batocera keeps
+  the list of enabled services in `batocera.conf` (`system.services`), starts each enabled one at
+  boot (`S99userservices start`) and stops it at shutdown, so the choice survives a reboot and is
+  the same one Batocera's own Services menu shows. The icon's colour is read from that same line,
+  as `batocera-services list` reads it through `batocera-settings-get` (vendored
+  `batocera-services`, `S99userservices`). That reader is a binary, so its rules were taken from
+  the real one (43.1 VM, `-f` on test files, 2026-12-04): the **first** `system.services` line
+  counts; leading spaces and spaces around `=` are allowed; lines starting `#` or `;` don't count;
+  a longer key (`system.servicesX`) is a different key; quotes are kept; a CR is dropped. The
+  names are then split on whitespace.
+- **Why the QR code holds the IP address, not the `.local` name:** the IP works on every phone.
+  `.local` needs the phone to resolve mDNS (iPhones do; Android depends on the version and the
+  network). On Batocera, avahi already owns port 5353 and publishes the console's own hostname
+  (`BATOCERA.local`, checked in the 43.1 VM 2026-12-04), so GameSlate's own mDNS responder can't
+  start and its `gameslate-batocera.local` name doesn't exist; the panel shows the hostname that
+  does. The QR code is drawn each time the panel opens, so a changed IP is never stale. But a
+  phone's bookmark, and GameSlate's settings saved in its browser (kept per address), follow the
+  address, so the panel suggests a DHCP reservation, which keeps the IP the same (owner,
+  2026-12-05).
+- **The web app offers the `.local` name itself** (GameSlate `b113fe4`, owner's design 2026-12-05):
+  opened by an IP address, it shows a toast once per address, "Open GameSlate at n64mini.local?",
+  with Check and ×. The name comes from the daemon (`/api/hostnames`, from the console's hostname),
+  never from this repo. Check pings `/api/ping` at that name (Chrome may ask for local network
+  permission); if it answers, the page moves there carrying the browser's saved settings, and if
+  not it says the name isn't reachable from this device and stays on the IP. So a phone that can
+  resolve `.local` ends up on the name that survives a new address, and one that can't keeps
+  working on the IP.
+- The QR code is made by `segno` (BSD-3-Clause, pure Python), which the bundle ships beside the
+  console package because Batocera doesn't (checked in the 43.1 VM, 2026-12-04).
+
+- **Status:** done (gate; on the 43.1 VM, 2026-12-04, installed from the bundle: off at first, with the phone grey and slashed and the panel saying how to turn it on. Up, Left (wrapping to the phone) and Enter opened the panel; A turned GameSlate on (`system.services=n64mini gameslate`, read the same by `batocera-settings-get`), its page answered about 4 s later, the panel redrew with the QR code, the phone went green, and the QR code in the screenshot decoded to `http://10.0.2.15:4310/`, with `http://batocera.local:4310/` under it. After a reboot GameSlate was running and answering again, and the phone was still green. A again turned it off (stopped, line back to `n64mini`, phone grey). On 2026-12-05, with the console named `N64MINI` (system AC-S11), the panel showed `http://n64mini.local:4310/` and the router tip under the address, and the QR code still decoded to `http://10.0.2.15:4310/`. Later on 2026-12-05, with GameSlate `b113fe4` installed from the bundle, the daemon gave `n64mini.local` from `/api/hostnames`, `http://n64mini.local:4310/api/ping` answered inside the VM, and a PC Chromium opened by IP (tunnelled to the VM) showed the toast; Check with the name resolving moved it to `http://n64mini.local:4310/` with a saved setting carried, and with the name not resolving it said so and stayed, and neither asked again after a reload. Still to do: the owner's look at the panel, a scan with a real phone on the home network, and the toast's Check on the owner's Android phone (Chrome's local network permission prompt))
+- **Verify:** gate, engine, look
+- **Tests:** `test_gameslate.py::test_services_line_is_read_like_batocera_settings_get`, `test_gameslate.py::test_turning_on_enables_then_starts_and_off_stops_then_disables`, `test_gameslate.py::test_urls_use_the_lan_address_and_the_hostname`, `test_gameslate.py::test_the_lan_address_skips_virtual_interfaces`, `test_gameslate.py::test_the_qr_code_decodes_to_the_lan_url`, `test_gameslate.py::test_the_panel_says_what_state_gameslate_is_in`, `test_gameslate.py::test_answering_means_the_daemon_serves_its_page`, `test_gameslate.py::test_the_panel_suggests_reserving_the_address`, `test_topbar.py::test_the_fourth_button_opens_the_gameslate_panel`, `test_topbar.py::test_in_the_panel_a_toggles_and_b_closes`, `test_topbar.py::test_turning_gameslate_on_redraws_the_panel_once_it_answers`, `test_topbar.py::test_a_missing_gameslate_is_logged_and_nothing_toggles`, `test_strip.py::test_the_gameslate_icon_is_grey_while_it_is_off`, `test_theme_assets.py::test_the_strip_and_the_generator_agree_on_the_icon_positions`
 
 ### DEC-1 (was OPEN-1): Custom 4-slot `NUS-006` Suspend Point List drawer
 

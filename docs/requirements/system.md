@@ -227,6 +227,66 @@ reads them from the engine's settings) comes from the git-ignored `.env.agent`
 owner's stick and console, never in the repo. On the VM (2026-11-06) the engine's own scraper
 logged in with it and scraped the N64 list.
 
+### AC-S10: GameSlate ships with the console, off until it's turned on
+
+GameSlate (theme AC-T22) is installed by setup like everything else, from the stick, with no
+network needed on the console:
+
+| Component | What | Version |
+|---|---|---|
+| `tool:node` | Node.js's `bin/node` and `LICENSE`, for linux-x64 | its release (`v22.14.0`); `frontend/run bundle` downloads it and refuses it unless its SHA-256 matches the manifest's |
+| `tool:gameslate` | the daemon (`gameslate.mjs`, its WebAssembly, the preset plugins), its web app (`web/`) and `LICENSE`, built from GameSlate's repo | the commit; `frontend/run bundle` builds that commit from a fresh checkout (`yarn install --immutable`, `yarn build`; its own `plugins.lock.json` pins and checks the plugins) |
+| `tool:gameslate-registry` | the game data: maps, items, hints | the registry repo's commit |
+| `python-segno` | the QR code library the panel uses | `content` |
+| `service:gameslate` | `bundle/console/gameslate-service.sh` as the Batocera user service `gameslate` | `content` |
+
+Where `frontend/run bundle` gets the two repos: `GAMESLATE_GIT` (default its GitHub repo) and
+`GAMESLATE_REGISTRY_GIT` (no default: the registry isn't on GitHub yet, so the bundle stops and
+says to set it). The build needs Node and Yarn on the PC.
+
+The service (`start`, `stop`, `status`) runs `node gameslate.mjs daemon` on port 4310 with
+GameSlate's web app and registry from the folders above, restarts it if it dies, and logs to
+`/userdata/system/logs/gameslate.log`. GameSlate keeps its own settings in
+`/userdata/system/.config/gameslate` (the console's home folder), so they survive updates.
+**Setup never enables it:** it's off until the owner turns it on from the top bar.
+
+Facts it rests on (the 43.1 VM, 2026-12-04, GameSlate `ef9a7be` with Node v22.14.0):
+
+1. Batocera has no Node; the official linux-x64 build runs on it.
+2. Everything runs as root, so GameSlate reads a game's memory directly (`/proc/<pid>/mem`, despite
+   `ptrace_scope=1`), with no launch wrapper. Started through the engine's own launch path
+   (`n64mini-launch.sh`), Batocera's default N64 emulator (standalone `mupen64plus`, `glide64mk2`)
+   ran Star Fox 64, and GameSlate logged `Attached directly to star-fox-64` and streamed state read
+   from RAM (`"source":"ram"`, the title screen, 2 lives).
+3. Its cost: under 0.1 s of CPU over 10 s of play (mupen64plus: 1.1 s), and 159 MB of memory.
+4. avahi owns UDP 5353 and publishes `<hostname>.local` (`BATOCERA.local`), so GameSlate's own mDNS
+   responder can't start (it carries on without it).
+
+- **Status:** done (gate; harness: `frontend/run bundle` built GameSlate `ef9a7be` from a fresh checkout and fetched Node v22.14.0 against its sha256. On the 43.1 VM, 2026-12-04, setup installed all five components and left `system.services` as `n64mini`. Turned on from the top bar, the service ran the daemon and Batocera restarted it at boot; turned off, it stopped and was disabled)
+- **Verify:** gate, harness
+- **Tests:** `test_bundle.py::test_gameslate_ships_pinned_and_off`, `test_gameslate.py::test_the_service_starts_stops_and_reports_the_daemon`
+
+### AC-S11: The console is called N64MINI on the network
+
+Setup names the console `N64MINI`, so it's `n64mini.local` on the home network (avahi publishes
+the hostname, theme AC-T22) and in its network shares, rather than Batocera's `BATOCERA`. The
+`hostname` component sets `system.hostname=N64MINI` in `batocera.conf`, but **only while the
+console still has Batocera's own name**: when the setting is missing (Batocera then uses
+`BATOCERA`) or is `BATOCERA`. A name the owner chose stays, and so does a blank value, which is
+Batocera's switch for taking the name from DHCP. The setting is read as `batocera-settings-get`
+reads it (the first `system.hostname` line counts; theme AC-T22 has the rules) and that line is
+the one changed. Its version is a hash of the name, so a later bundle with another name applies
+again, under the same rule.
+
+The new name takes effect at the next boot. Batocera's `S08connman` and `S26system` read
+`system.hostname` at boot and set the hostname from it, keeping a DHCP-given name only when the
+setting is blank (vendored `S08connman`, `S26system`). Setup runs after them, so the boot that
+installs the component still uses the old name.
+
+- **Status:** done (gate; harness: on the 43.1 VM, 2026-12-05, setup from the bundle changed `system.hostname=BATOCERA` to `N64MINI` in place, Batocera's comment above it untouched, and the hostname stayed `BATOCERA` until the reboot. After it the hostname was `N64MINI`, avahi resolved `n64mini.local` to the console, `batocera.local` no longer resolved, and the GameSlate panel showed `http://n64mini.local:4310/`)
+- **Verify:** gate, harness
+- **Tests:** `test_setup.py::test_the_console_is_named_n64mini_unless_the_owner_named_it`, `test_bundle.py::test_the_hostname_component_names_the_console_n64mini`
+
 ## Decisions
 
 ### DEC-S1 (was OPEN-S1): New versions arrive on a USB stick

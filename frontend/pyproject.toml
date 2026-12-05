@@ -9,6 +9,7 @@ dependencies = [
     "evdev>=1.7",  # the top-bar daemon's input; Batocera ships python-evdev (hotkeygen uses it)
     "lxml>=5.3",
     "pillow>=11.0",
+    "segno>=1.6",  # the GameSlate panel's QR code (AC-T22); Batocera lacks it, so the bundle ships it
 ]
 
 [project.scripts]
@@ -47,6 +48,7 @@ dev = [
     "pytest-randomly>=3.16",
     "pytest-timeout>=2.3",
     "hypothesis>=6.120",
+    "zxing-cpp>=2.2",  # an independent QR decoder: tests read the panel's QR code back (AC-T22)
     "mutmut>=3.2",
     "vulture>=2.13",
     "typos>=1.28",
@@ -176,17 +178,21 @@ forbidden_modules = ["n64mini.harness", "n64mini.theme_assets", "PIL"]
 name = "Console code uses the standard library only"
 type = "forbidden"
 source_modules = ["n64mini.console"]
-forbidden_modules = ["n64mini.harness", "n64mini.theme_assets", "n64mini.theme_schema", "n64mini.paths", "PIL", "lxml"]
+forbidden_modules = ["n64mini.harness", "n64mini.theme_assets", "n64mini.theme_schema", "n64mini.paths", "PIL", "lxml", "segno"]
 # Batocera 43.1 ships Pillow 11.0.0 (its configgen bezel code imports it; checked in the 43.1 VM,
 # 2026-11-06 with JPEG support, and again 2026-11-13: `import PIL` -> 11.0.0, Python 3.12.8;
 # lxml is absent). Only the strip drawing (AC-T20), launch card-flip splash
 # composition (AC-T17, launch_animation only: deciding a launch must not wait on it), Suspend Point List drawer composition (AC-T13) and the top-bar daemon's
-# pocket and toast (AC-T21) need it, so only they may.
+# pocket and toast (AC-T21) need it, so only they may. So does the GameSlate panel (AC-T22), which
+# alone also draws a QR code with segno: Batocera lacks it, so the bundle ships it (system AC-S10)
+# beside the console package. Setup and the strips import neither: setup runs without it.
 ignore_imports = [
     "n64mini.console.strip -> PIL",
     "n64mini.console.launch_animation -> PIL",
     "n64mini.console.suspend -> PIL",
     "n64mini.console.topbar -> PIL",
+    "n64mini.console.gameslate_panel -> PIL",
+    "n64mini.console.gameslate_panel -> segno",
 ]
 
 # ---------------------------------------------------------------- deptry

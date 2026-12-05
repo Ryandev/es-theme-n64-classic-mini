@@ -14,6 +14,17 @@ Files: es_systems_n64.xml is the <system> entry named n64 in /usr/share/emulatio
        S00bootcustom, S03system-splash, S28splash and S30splashscreencontrol are from /etc/init.d/
        of the same image, copied verbatim on 2026-11-08: early-boot custom hook, framebuffer boot
        logo, mpv startup video (/userdata/splash/*.mp4) and autoplay splash control (AC-S09).
+       batocera-services is /usr/bin/batocera-services (SHA-256
+       09fdc74ef5db37b3d8bae2de19459adbc49dfbd1f62d7b4fe8e4dd9895f088e9) and S99userservices is
+       /etc/init.d/S99userservices (SHA-256
+       df8eee10731c5adf1b2e51bf25724b54a3543ef363ef7924f2e9f9090c2e0836), copied verbatim on
+       2026-12-04: how a user service is enabled (system.services in batocera.conf), started at
+       boot and stopped at shutdown (theme AC-T22, system AC-S10).
+       S08connman (SHA-256 7d7927a9fd79ec0c869c1d4ab3585b3ea7fbb84e1779c72d8e80342786bc1166) and
+       S26system (SHA-256 a2727e30f0b28ba9f117ae34ac7137c3f253a6ef6a6b26d5182c4441dcabd0e7) are
+       from /etc/init.d/ of the same image, copied verbatim on 2026-12-05: how system.hostname in
+       batocera.conf becomes the console's hostname at boot, and that a blank value leaves it to
+       DHCP (system AC-S11).
 Licence: COPYING is batocera.linux's own (raw.githubusercontent.com/batocera-linux/batocera.linux/
        master/COPYING, fetched 2026-11-11): LGPL-3.0-or-later except where a file says otherwise.
        These copies are test references only; nothing in this folder ships in the theme or bundle.

@@ -119,6 +119,9 @@ Regenerate it with `uv run n64mini-generate-assets`.
   library, plus Pillow in the modules allowed in `pyproject.toml` (Batocera 43.1 ships Pillow
   11.0.0, checked in the 43.1 VM on 2026-11-06 and again 2026-11-13). It does **not** ship
   `lxml`. The import-linter contract "Console code uses the standard library only" enforces this.
+  The one exception is `segno` in `console.gameslate_panel` (theme AC-T22). Batocera lacks it, so
+  `frontend/run bundle` ships it beside the console package (system AC-S10). Setup must never
+  import it, because setup runs before that copy is in place.
 
 ## Theme XML
 

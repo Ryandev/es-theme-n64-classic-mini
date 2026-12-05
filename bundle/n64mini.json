@@ -1,6 +1,13 @@
 {
- "about": "What n64mini-setup installs on the console (system.md AC-S02..S07), in order. Checksums and ROM SHA-1s checked 2026-11-06: docs/ports.md. `frontend/run bundle` adds python/ (the console package), theme/ and tools/torch (built at the commit in its version).",
+ "about": "What n64mini-setup installs on the console (system.md AC-S02..S07), in order. Checksums and ROM SHA-1s checked 2026-11-06: docs/ports.md. `frontend/run bundle` adds python/ (the console package), theme/ tools/torch (built at the commit in its version), tools/node (downloaded and checked against its fetch.sha256), tools/gameslate and tools/gameslate-registry (built and copied at the commits in their versions) and python/segno (system.md AC-S10).",
  "components": [
+  {
+   "name": "python-segno",
+   "kind": "files",
+   "version": "content",
+   "source": "python/segno",
+   "target": "system/n64mini/python/segno"
+  },
   {
    "name": "python",
    "kind": "files",
@@ -53,6 +60,12 @@
    "restart_engine": true
   },
   {
+   "name": "hostname",
+   "kind": "hostname",
+   "version": "content",
+   "hostname": "N64MINI"
+  },
+  {
    "name": "game-selected",
    "kind": "file",
    "version": "content",
@@ -98,6 +111,42 @@
    "executable": [
     "torch"
    ]
+  },
+  {
+   "name": "tool:node",
+   "kind": "files",
+   "version": "v22.14.0",
+   "source": "tools/node",
+   "target": "system/n64mini/tools/node",
+   "executable": [
+    "bin/node"
+   ],
+   "fetch": {
+    "url": "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz",
+    "sha256": "69b09dba5c8dcb05c4e4273a4340db1005abeafe3927efda2bc5b249e80437ec"
+   }
+  },
+  {
+   "name": "tool:gameslate",
+   "kind": "files",
+   "version": "b113fe460db09045ec544438b36ad9748505ecd9",
+   "source": "tools/gameslate",
+   "target": "system/n64mini/tools/gameslate"
+  },
+  {
+   "name": "tool:gameslate-registry",
+   "kind": "files",
+   "version": "1fb946f0a461c314de7d16c3536d9645eb3a0b36",
+   "source": "tools/gameslate-registry",
+   "target": "system/n64mini/tools/gameslate-registry"
+  },
+  {
+   "name": "service:gameslate",
+   "kind": "file",
+   "version": "content",
+   "source": "console/gameslate-service.sh",
+   "target": "system/services/gameslate",
+   "executable": true
   },
   {
    "name": "port:snowboardkids2",

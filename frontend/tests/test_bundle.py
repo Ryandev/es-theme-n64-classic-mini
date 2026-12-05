@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from lxml import etree
 
+from n64mini.console import gameslate as gs
 from n64mini.console import setup as st
 from n64mini.console.showcase import CARD
 
@@ -29,6 +30,25 @@ SOURCES = {
     "python/n64mini": PACKAGE,
     "theme": REPO / "themes" / "n64-classic-mini",
     "tools/torch": None,  # built at the pinned commit, not in the repo
+    "tools/node": None,  # downloaded and checked against the manifest (AC-S10)
+    "tools/gameslate": None,  # built at the pinned commit (AC-S10)
+    "tools/gameslate-registry": None,  # exported at the pinned commit (AC-S10)
+    "python/segno": None,  # copied from the frontend's environment (AC-S10)
+}
+# The `frontend/run bundle` lines that put each of those in the bundle, with its licence.
+BUILT = {
+    "tools/torch": (
+        'cp "$torch" "$out/tools/torch/torch"',
+        'cp "$BUILD_DIR/torch-src/LICENSE" "$out/tools/torch/LICENSE"',  # MIT: its notice
+    ),
+    "tools/node": ('cp -r "$node" "$out/tools/node"', '"$top/bin/node" "$top/LICENSE"'),
+    "tools/gameslate": (
+        'cp -r "$gameslate" "$out/tools/gameslate"',
+        'cp "$src/LICENSE" "$out.tmp/LICENSE"',
+        'cp -r "$src/packages/web/dist" "$out.tmp/web"',
+    ),
+    "tools/gameslate-registry": ('cp -r "$registry" "$out/tools/gameslate-registry"',),
+    "python/segno": ('cp -r "$segno" "$out/python/segno"', '"$out/python/segno/LICENSE"'),
 }
 
 
@@ -54,9 +74,8 @@ def test_every_bundled_source_exists_and_run_bundle_copies_it() -> None:
             continue
         source = _source(comp)
         if source is None:
-            assert 'cp "$torch" "$out/tools/torch/torch"' in run
-            # MIT: the binary ships with its licence notice.
-            assert 'cp "$BUILD_DIR/torch-src/LICENSE" "$out/tools/torch/LICENSE"' in run
+            for line in BUILT[comp.source]:
+                assert line in run, (comp.name, line)
             continue
         assert source.exists(), comp.name
         if comp.source.startswith("console/"):
@@ -166,6 +185,65 @@ def test_the_service_has_a_name_batocera_accepts_and_finds_the_stick() -> None:
     strip = text.index("n64mini.sh strip")
     assert loop_end < strip
     assert "exit" not in text[text.index("for bundle") : loop_end]  # an update doesn't skip it
+
+
+def test_gameslate_ships_pinned_and_off() -> None:
+    """System AC-S10: GameSlate comes on the stick at pinned versions, and nothing turns it on."""
+    comps = _components()
+    raw = {c["name"]: c for c in json.loads((BUNDLE / "n64mini.json").read_text())["components"]}
+    for name in ("tool:gameslate", "tool:gameslate-registry"):
+        assert re.fullmatch(r"[0-9a-f]{40}", comps[name].version), name  # a whole commit
+    node = raw["tool:node"]
+    assert node["fetch"]["url"] == (
+        f"https://nodejs.org/dist/{node['version']}/node-{node['version']}-linux-x64.tar.xz"
+    )
+    assert re.fullmatch(r"[0-9a-f]{64}", node["fetch"]["sha256"])
+    assert comps["tool:node"].executable == ("bin/node",)
+    run = (REPO / "frontend" / "run").read_text()
+    assert "sha256sum -c" in run  # Node is refused unless it matches
+    assert "GAMESLATE_GIT:-https://github.com/Ryandev/gameslate" in run
+    assert "corepack yarn install --immutable && corepack yarn build" in run
+    assert 'git -C "$src" clean -qfdx' in run  # a fresh checkout, nothing left from before
+
+    # Where the console code and the service script look is where setup puts things.
+    tools = PurePosixPath("/userdata/system/n64mini/tools")
+    for name in ("tool:node", "tool:gameslate", "tool:gameslate-registry"):
+        assert _installed(name).parent == tools, name
+    assert _installed("tool:gameslate", "gameslate.mjs") == USERDATA / gs.DAEMON
+    assert _installed("service:gameslate") == USERDATA / gs.SERVICE_FILE
+    assert _installed("service:gameslate").name == gs.SERVICE
+    assert comps["service:gameslate"].executable == ("*",)
+    script = (BUNDLE / "console" / "gameslate-service.sh").read_text()
+    assert f"tools=${{N64MINI_TOOLS:-{tools}}}" in script
+    assert "node=$tools/node/bin/node" in script
+    assert "app=$tools/gameslate\n" in script
+    assert 'GAMESLATE_REGISTRY_DIR="$tools/gameslate-registry"' in script
+    assert f"GAMESLATE_PORT={gs.PORT}" in script
+    # segno sits beside the console package, so the top bar imports it; it's installed first.
+    assert _installed("python-segno").parent == _installed("python").parent
+    names = list(comps)
+    assert names.index("python-segno") < names.index("python")
+
+    # Off until the owner turns it on: nothing enables it.
+    for text in (
+        (BUNDLE / "install.sh").read_text(),
+        (BUNDLE / "update.sh").read_text(),
+        (BUNDLE / "console" / "n64mini-service.sh").read_text(),
+        (PACKAGE / "console" / "setup.py").read_text(),
+    ):
+        enabled = re.findall(r"batocera-services\s+enable\s+(\w+)", text)
+        assert set(enabled) <= {"n64mini"}, enabled
+
+
+def test_the_hostname_component_names_the_console_n64mini() -> None:
+    """System AC-S11: the console is n64mini.local, set in the file Batocera reads it from."""
+    comp = _components()["hostname"]
+    assert (comp.kind, comp.hostname, comp.version) == ("hostname", "N64MINI", "content")
+    assert _installed("hostname") == USERDATA / "system/batocera.conf"
+    # Batocera sets the hostname from that setting at boot, before setup runs (vendored scripts).
+    for script in ("S08connman", "S26system"):
+        assert "system.hostname" in (VENDOR / "batocera-43.1" / script).read_text()
+    assert gs.urls("10.0.0.9", comp.hostname).mdns == "http://n64mini.local:4310/"
 
 
 def test_install_enables_the_service_the_manifest_installs() -> None:

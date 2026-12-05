@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
+from n64mini.console.gameslate import GameSlate
 from n64mini.console.showcase import GAME_RE, element_text, entry_path
 
 if TYPE_CHECKING:
@@ -40,7 +41,11 @@ MUSIC_FULL: Final = Path("themes/n64-classic-mini/music/theme.full.wav")
 SYSTEMS_CFG: Final = Path("system/configs/emulationstation/es_systems_n64.cfg")
 STRIP_DIR: Final = Path("/userdata") / STRIPS  # where the theme reads them
 POCKET_SIZE: Final = (341, 73)
-_ICON_CENTRES: Final = (505, 600, 695)  # icon x centres inside brand.png (1200x82)
+ICON_CENTRES: Final = (480, 560, 640, 720)  # icon x centres inside brand.png (1200x82)
+# Each switchable icon's 64x64 box inside brand.png: Showcase/Full, music, GameSlate (AC-T22).
+LIBRARY_ICON: Final = (528, 9, 592, 73)
+MUSIC_ICON: Final = (608, 9, 672, 73)
+GAMESLATE_ICON: Final = (688, 9, 752, 73)
 # 1280x720 pixels; the theme's <image name="strip"> has the same size (test_n64_theme.py).
 SIZE: Final = (1152, 68)
 CURSOR_H: Final = 18  # the cursor's row, above the art
@@ -232,10 +237,11 @@ def clear(out_dir: Path) -> None:
 
 
 def topbar_brand_path(userdata: Path) -> Path:
-    """Path to the live top-bar overlay PNG for the current Showcase and music state."""
+    """Path to the live top-bar overlay PNG for the current Showcase, music and GameSlate state."""
     showcase_on = int((userdata / ROMS / "gamelist.xml.showcase.json").is_file())
     music_on = int(not (userdata / MUSIC_FULL).is_file())
-    return userdata / TOPBAR / f"brand-{showcase_on}-{music_on}.png"
+    gameslate_on = int(GameSlate(userdata).on())
+    return userdata / TOPBAR / f"brand-{showcase_on}-{music_on}-{gameslate_on}.png"
 
 
 def _recolor_region(img: Image.Image, box: tuple[int, int, int, int], *, to_grey: bool) -> None:
@@ -272,7 +278,7 @@ def _pocket_frame(brand_img: Image.Image, selected: int | None) -> Image.Image:
     pocket.alpha_composite(pocket_icons, (0, 0))
     if selected is None:
         return pocket
-    cx = _ICON_CENTRES[selected] - 430
+    cx = ICON_CENTRES[selected] - 430
     cy = 36
     bx0, by0, bx1, by1 = cx - 29, cy - 29, cx + 29, cy + 29
     draw.rounded_rectangle(
@@ -297,14 +303,14 @@ def _apply_library_icon(brand: Image.Image, brand_path: Path, *, showcase_on: bo
     if icon_path.is_file():
         with Image.open(icon_path) as ic:
             icon_img = ic.convert("RGBA")
-        brand.paste((0, 0, 0, 0), (568, 9, 632, 73))
-        brand.alpha_composite(icon_img, (568, 9))
+        brand.paste((0, 0, 0, 0), LIBRARY_ICON)
+        brand.alpha_composite(icon_img, LIBRARY_ICON[:2])
     elif not showcase_on:
-        _recolor_region(brand, (568, 9, 632, 73), to_grey=False)
+        _recolor_region(brand, LIBRARY_ICON, to_grey=False)
 
 
 def sync_topbar(userdata: Path) -> bool:
-    """Sync ``art/brand.png`` and ``system/n64mini/topbar/`` to library/music state."""
+    """Sync ``art/brand.png`` and ``system/n64mini/topbar/`` to the library, music and GameSlate."""
     brand_path = userdata / THEME_BRAND
     if not brand_path.is_file():
         return False
@@ -317,14 +323,16 @@ def sync_topbar(userdata: Path) -> bool:
         brand = f.convert("RGBA")
     _apply_library_icon(brand, brand_path, showcase_on=showcase_on)
     if not music_on:
-        _recolor_region(brand, (663, 9, 727, 73), to_grey=True)
+        _recolor_region(brand, MUSIC_ICON, to_grey=True)
+    if not GameSlate(userdata).on():
+        _recolor_region(brand, GAMESLATE_ICON, to_grey=True)
     _save(brand, brand_path)
     topbar_dir = userdata / TOPBAR
     topbar_dir.mkdir(parents=True, exist_ok=True)
     overlay = Image.new("RGBA", brand.size, (0, 0, 0, 0))
     overlay.paste(_pocket_frame(brand, None), (430, 5))
     _save(overlay, topbar_brand_path(userdata))
-    for idx in (0, 1, 2):
+    for idx in range(len(ICON_CENTRES)):
         frame = _pocket_frame(brand, idx)
         raw_path = topbar_dir / f"pocket-{idx}.rgba"
         tmp = raw_path.with_name(f".{raw_path.name}.tmp")

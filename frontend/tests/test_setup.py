@@ -1025,3 +1025,70 @@ def test_a_showcase_that_cannot_start_is_reported(tmp_path: Path, userdata: Path
     report = st.run(_bundle(tmp_path, [_theme(version="content")]), userdata, st.Options())
     assert report.failed["showcase"].startswith("none of the Showcase's games is in")
     assert not (userdata / st.SHOWCASE_STARTED).exists()  # tried again next time
+
+
+# ---------------------------------------------------------------- AC-S11: the console's name
+@pytest.mark.parametrize(
+    ("conf", "after"),
+    [
+        ("", "system.hostname=N64MINI\n"),  # missing: Batocera would use BATOCERA
+        ("a=1\nsystem.hostname=BATOCERA\nb=2\n", "a=1\nsystem.hostname=N64MINI\nb=2\n"),
+        ("  system.hostname = BATOCERA\r\n", "system.hostname=N64MINI\n"),
+        ("#system.hostname=Den\n", "#system.hostname=Den\nsystem.hostname=N64MINI\n"),
+        (
+            "system.hostname=BATOCERA\nsystem.hostname=Den\n",
+            "system.hostname=N64MINI\nsystem.hostname=Den\n",
+        ),
+        ("system.hostname=Den\n", None),  # the owner's own name stays
+        ("system.hostname=\n", None),  # blank: the owner leaves the name to DHCP
+        ("system.hostname=Den\nsystem.hostname=BATOCERA\n", None),  # the first line counts
+        ("system.hostname=batocera\n", None),  # not Batocera's own spelling: someone typed it
+    ],
+)
+def test_the_console_is_named_n64mini_unless_the_owner_named_it(
+    tmp_path: Path, conf: str, after: str | None
+) -> None:
+    assert st.named(conf, "N64MINI") == (conf if after is None else after)
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / st.MANIFEST).write_text(
+        json.dumps(
+            {
+                "components": [
+                    {
+                        "name": "hostname",
+                        "kind": "hostname",
+                        "version": "content",
+                        "hostname": "N64MINI",
+                    }
+                ]
+            }
+        )
+    )
+    userdata = tmp_path / "userdata"
+    path = userdata / "system/batocera.conf"
+    path.parent.mkdir(parents=True)
+    if conf:
+        path.write_text(conf)
+    (comp,) = st.load_manifest(bundle)
+    st.apply(comp, bundle, userdata)
+    assert path.read_text() == (conf if after is None else after)
+    assert not path.with_name("batocera.conf.new").exists()
+    assert len(st.version_of(comp, bundle, userdata)) == 16
+    other = st.Component("hostname", "hostname", "content", comp.target, hostname="DEN")
+    assert st.version_of(other, bundle, userdata) != st.version_of(comp, bundle, userdata)
+
+
+@pytest.mark.parametrize("bad", ["", "-x", "has space", "dots.are.domains", "x" * 64])
+def test_a_hostname_that_isnt_a_network_name_is_refused(tmp_path: Path, bad: str) -> None:
+    (tmp_path / st.MANIFEST).write_text(
+        json.dumps(
+            {
+                "components": [
+                    {"name": "hostname", "kind": "hostname", "version": "content", "hostname": bad}
+                ]
+            }
+        )
+    )
+    with pytest.raises(st.SetupError, match="isn't a valid network name"):
+        st.load_manifest(tmp_path)

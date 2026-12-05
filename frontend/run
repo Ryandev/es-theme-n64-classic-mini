@@ -205,8 +205,76 @@ shot() {
 # ---- the console bundle (DEC-S1: what goes on the USB stick) ------------------------
 # bundle/ (the manifest, install.sh, console/ config files) plus what the manifest names that isn't
 # downloaded on the console: the theme, the console's Python, and Torch, built at the commit pinned as
-# tool:torch's version (no release has it).
+# tool:torch's version (no release has it). GameSlate (system AC-S10) comes too: Node, checked against
+# the manifest's sha256; GameSlate and its registry at their pinned commits; and segno for its panel.
 BUILD_DIR="$REPO_ROOT/test_harness/build"
+
+manifest_field() {  # prints field $3 (dotted: fetch.url) of component $2 in manifest $1
+    python3 -c 'import json, sys
+value = next(c for c in json.load(open(sys.argv[1]))["components"] if c["name"] == sys.argv[2])
+for key in sys.argv[3].split("."):
+    value = value[key]
+print(value)' "$1" "$2" "$3"
+}
+
+git_at() {  # checks out commit $2 of repo $1 into $3 (cloned on first use)
+    local repo="$1" sha="$2" src="$3"
+    [ -d "$src/.git" ] || git clone -q "$repo" "$src" >&2
+    git -C "$src" fetch -q origin "$sha" >&2
+    git -C "$src" -c advice.detachedHead=false checkout -q "$sha" >&2
+}
+
+node_fetch() {  # prints the path of Node $1 (bin/node, LICENSE) from URL $2, refused unless sha256 is $3
+    local version="$1" url="$2" sha="$3" out="$BUILD_DIR/node-$1"
+    if [ ! -x "$out/bin/node" ]; then
+        local tarball="$BUILD_DIR/${url##*/}"
+        mkdir -p "$BUILD_DIR"
+        curl -fsSL -o "$tarball.part" "$url" || abort "couldn't download Node from $url"
+        echo "$sha  $tarball.part" | sha256sum -c --quiet >&2 \
+            || abort "Node's download doesn't match tool:node's sha256 in the manifest"
+        mv "$tarball.part" "$tarball"
+        local top="node-$version-linux-x64"
+        rm -rf "$out.tmp" && mkdir -p "$out.tmp"
+        tar -xJf "$tarball" -C "$out.tmp" --strip-components=1 "$top/bin/node" "$top/LICENSE" \
+            || abort "$tarball has no $top/bin/node and LICENSE"
+        rm -f "$tarball"
+        mv "$out.tmp" "$out"
+    fi
+    echo "$out"
+}
+
+gameslate_build() {  # prints the path of GameSlate built at commit $1 from a fresh checkout (cached)
+    local sha="$1" src="$BUILD_DIR/gameslate-src" out="$BUILD_DIR/gameslate-$1"
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || abort "tool:gameslate's version must be a full commit hash, got: $sha"
+    if [ ! -f "$out/gameslate.mjs" ]; then
+        command -v corepack >/dev/null || abort "GameSlate's build needs Node (with corepack, for Yarn) on this PC"
+        git_at "${GAMESLATE_GIT:-https://github.com/Ryandev/gameslate}" "$sha" "$src"
+        git -C "$src" clean -qfdx >&2  # nothing from an earlier build: its yarn.lock pins the rest
+        local log="$BUILD_DIR/gameslate-$sha.log"
+        (cd "$src" && corepack yarn install --immutable && corepack yarn build) >"$log" 2>&1 \
+            || abort "GameSlate didn't build; see $log"
+        rm -rf "$out.tmp" && mkdir -p "$out.tmp"
+        cp -r "$src/dist/." "$out.tmp/"
+        cp -r "$src/packages/web/dist" "$out.tmp/web"
+        cp "$src/LICENSE" "$out.tmp/LICENSE"  # MIT: its notice travels with it
+        mv "$out.tmp" "$out"
+    fi
+    echo "$out"
+}
+
+registry_export() {  # prints the path of GameSlate's registry at commit $1 (its files, no history)
+    local sha="$1" src="$BUILD_DIR/gameslate-registry-src" out="$BUILD_DIR/gameslate-registry-$1"
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || abort "tool:gameslate-registry's version must be a full commit hash, got: $sha"
+    if [ ! -f "$out/index.json" ]; then
+        [ -n "${GAMESLATE_REGISTRY_GIT:-}" ] \
+            || abort "set GAMESLATE_REGISTRY_GIT to GameSlate's registry repo (a path or URL): it isn't on GitHub yet"
+        git_at "$GAMESLATE_REGISTRY_GIT" "$sha" "$src"
+        rm -rf "$out.tmp" && mkdir -p "$out.tmp"
+        git -C "$src" archive "$sha" | tar -x -C "$out.tmp"
+        mv "$out.tmp" "$out"
+    fi
+    echo "$out"
+}
 
 torch_build() {  # prints the path of a Torch binary built at commit $1 (cached per commit)
     local sha="$1" src="$BUILD_DIR/torch-src" out="$BUILD_DIR/torch-$1"
@@ -231,6 +299,10 @@ bundle() {
     local sha
     sha="$(python3 -c 'import json,sys; print(next(c["version"] for c in json.load(open(sys.argv[1]))["components"] if c["name"] == "tool:torch"))' "$manifest")"
     local torch; torch="$(torch_build "$sha")"
+    local node; node="$(node_fetch "$(manifest_field "$manifest" tool:node version)" \
+        "$(manifest_field "$manifest" tool:node fetch.url)" "$(manifest_field "$manifest" tool:node fetch.sha256)")"
+    local gameslate; gameslate="$(gameslate_build "$(manifest_field "$manifest" tool:gameslate version)")"
+    local registry; registry="$(registry_export "$(manifest_field "$manifest" tool:gameslate-registry version)")"
     mkdir -p "$out/tools/torch" "$out/python/n64mini"
     cp "$manifest" "$out/n64mini.json"
     # The owner's ScreenScraper login (.env.agent, git-ignored) goes into this bundle's copy of the
@@ -283,6 +355,16 @@ PY
     # Torch is MIT: its notice must travel with the binary.
     [ -f "$BUILD_DIR/torch-src/LICENSE" ] || abort "Torch's LICENSE is missing from $BUILD_DIR/torch-src"
     cp "$BUILD_DIR/torch-src/LICENSE" "$out/tools/torch/LICENSE"
+    cp -r "$node" "$out/tools/node"
+    cp -r "$gameslate" "$out/tools/gameslate"
+    cp -r "$registry" "$out/tools/gameslate-registry"
+    # segno (BSD-3-Clause) draws the GameSlate panel's QR code; Batocera lacks it (theme AC-T22).
+    local segno; segno="$(uv run python -c 'import pathlib, segno; print(pathlib.Path(segno.__file__).parent)')"
+    cp -r "$segno" "$out/python/segno"
+    uv run python -c 'import sys; from importlib.metadata import distribution
+d = distribution("segno")
+f = next(f for f in d.files if f.name.upper().startswith("LICEN"))
+open(sys.argv[1], "w").write(f.read_text())' "$out/python/segno/LICENSE"
     cp src/n64mini/__init__.py "$out/python/n64mini/"
     cp -r src/n64mini/console "$out/python/n64mini/console"
     find "$out" -name __pycache__ -prune -exec rm -rf {} +

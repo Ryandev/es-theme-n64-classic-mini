@@ -797,6 +797,26 @@ def make_icon_music(*, active: bool = True) -> Image.Image:
     )
 
 
+def make_icon_phone() -> Image.Image:
+    """Build the 64x64 GameSlate phone icon (AC-T22): an emerald LED handset, screen cut out.
+
+    Drawn green, like the music note; the top bar greys it and slashes it while GameSlate is off
+    (``strip.sync_topbar``).
+    """
+    m_ph = Image.new("L", (64, 64), 0)
+    d_ph = ImageDraw.Draw(m_ph)
+    d_ph.rounded_rectangle((20, 10, 44, 54), radius=6, fill=255)
+    d_ph.rectangle((24, 17, 40, 44), fill=0)  # the screen
+    d_ph.ellipse((29, 47, 35, 52), fill=0)  # the home button
+    d_ph.rectangle((28, 13, 36, 14), fill=0)  # the earpiece
+    return apply_led_style_finish(
+        m_ph,
+        fill_rgb=(46, 204, 96),
+        hi_rgb=(162, 250, 188),
+        rim_rgb=(16, 82, 36),
+    )
+
+
 def draw_power_led(img: Image.Image, cx: int, cy: int, w: int = 52, h: int = 16) -> None:
     """Draw the glowing red pill Power LED in a recessed dark socket at ``(cx, cy)``."""
     draw = ImageDraw.Draw(img, "RGBA")

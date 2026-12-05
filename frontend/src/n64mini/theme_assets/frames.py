@@ -25,6 +25,7 @@ from n64mini.theme_assets.shapes import (
     make_icon_cog,
     make_icon_library,
     make_icon_music,
+    make_icon_phone,
     render_svg,
 )
 from n64mini.theme_assets.texture import Gradient, Tex
@@ -138,7 +139,7 @@ def build_system_logo() -> Image.Image:
 
 
 BRAND_SIZE: Final = (1200, 82)  # header bar overlay (x 40..1240, y 5..87)
-ICON_X: Final = (505, 600, 695)  # 3 LED-style option icons inside the centre recessed pocket
+ICON_X: Final = (480, 560, 640, 720)  # 4 LED-style option icons inside the centre recessed pocket
 N_LOGO_SIZE: Final = (68, 68)  # 3D cube emblem on the right side of the header bar
 N_LOGO_CENTER_X: Final = 1118  # aligned horizontally with the bottom-right red Power LED
 
@@ -146,8 +147,9 @@ N_LOGO_CENTER_X: Final = 1118  # aligned horizontally with the bottom-right red 
 def build_brand() -> Image.Image:
     """Header bar overlay (``art/brand.png``): centre LED option icons and right 3D cube emblem.
 
-    Draws the three flat LED-highlighted option icons (Settings cog, Showcase/Full library toggle,
-    BG music toggle) centred in the top bar's recessed pocket and the 3D cube emblem on the right.
+    Draws the four flat LED-highlighted option icons (Settings cog, Showcase/Full library toggle,
+    BG music toggle, GameSlate phone) centred in the top bar's recessed pocket and the 3D cube
+    emblem on the right.
     The emblem is ``build_cube_emblem`` unless the owner points ``n_logo.svg`` at their own SVG
     (``N64MINI_SVG_N_LOGO`` or ``N64MINI_SVG_DIR``); ``frontend/run bundle`` can still override
     the whole layer with ``local/brand.png``.
@@ -155,7 +157,7 @@ def build_brand() -> Image.Image:
     _, h = BRAND_SIZE
     cy = h // 2
     img = Image.new("RGBA", BRAND_SIZE, (0, 0, 0, 0))
-    icons = (make_icon_cog(), make_icon_library(), make_icon_music())
+    icons = (make_icon_cog(), make_icon_library(), make_icon_music(), make_icon_phone())
     for bx, icon in zip(ICON_X, icons, strict=True):
         iw, ih = icon.size
         img.alpha_composite(icon, (bx - iw // 2, cy - ih // 2))
