@@ -236,16 +236,17 @@ network needed on the console:
 |---|---|---|
 | `tool:node` | Node.js's `bin/node` and `LICENSE`, for linux-x64 | its release (`v22.14.0`); `frontend/run bundle` downloads it and refuses it unless its SHA-256 matches the manifest's |
 | `tool:gameslate` | the daemon (`gameslate.mjs`, its WebAssembly, the preset plugins), its web app (`web/`) and `LICENSE`, built from GameSlate's repo | the commit; `frontend/run bundle` builds that commit from a fresh checkout (`yarn install --immutable`, `yarn build`; its own `plugins.lock.json` pins and checks the plugins) |
-| `tool:gameslate-registry` | the game data: maps, items, hints | the registry repo's commit |
 | `python-segno` | the QR code library the panel uses | `content` |
 | `service:gameslate` | `bundle/console/gameslate-service.sh` as the Batocera user service `gameslate` | `content` |
 
-Where `frontend/run bundle` gets the two repos: `GAMESLATE_GIT` (default its GitHub repo) and
-`GAMESLATE_REGISTRY_GIT` (no default: the registry isn't on GitHub yet, so the bundle stops and
-says to set it). The build needs Node and Yarn on the PC.
+Where `frontend/run bundle` gets GameSlate: `GAMESLATE_GIT` (default its GitHub repo; CI reads the
+private repo with the `GAMESLATE_TOKEN` secret). The build needs Node and Yarn on the PC. GameSlate's
+game data is GameSlate's to ship: its build fetches its preset plugins itself, and the console
+bundle adds no data of its own (GameSlate's separate registry was dropped from the bundle on
+2026-12-05, owner).
 
 The service (`start`, `stop`, `status`) runs `node gameslate.mjs daemon` on port 4310 with
-GameSlate's web app and registry from the folders above, restarts it if it dies, and logs to
+GameSlate's web app from the folder above, restarts it if it dies, and logs to
 `/userdata/system/logs/gameslate.log`. GameSlate keeps its own settings in
 `/userdata/system/.config/gameslate` (the console's home folder), so they survive updates.
 **Setup never enables it:** it's off until the owner turns it on from the top bar.

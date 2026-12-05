@@ -332,7 +332,7 @@ def test_the_service_starts_stops_and_reports_the_daemon(tmp_path: Path) -> None
     # A stand-in node: notes how it was run; dies the first time, then stays up like the daemon.
     node.write_text(
         "#!/bin/bash\n"
-        f'echo "$$ $GAMESLATE_PORT $GAMESLATE_WEB_DIR $GAMESLATE_REGISTRY_DIR $*" >> {started}\n'
+        f'echo "$$ $GAMESLATE_PORT $GAMESLATE_WEB_DIR $*" >> {started}\n'
         f'[ "$(wc -l < {started})" -gt 1 ] || exit 7\n'
         "exec sleep 300\n"
     )
@@ -346,7 +346,6 @@ def test_the_service_starts_stops_and_reports_the_daemon(tmp_path: Path) -> None
     assert first[1:] == [
         "4310",
         str(tools / "gameslate/web"),
-        str(tools / "gameslate-registry"),
         str(tools / "gameslate/gameslate.mjs"),
         "daemon",
     ]

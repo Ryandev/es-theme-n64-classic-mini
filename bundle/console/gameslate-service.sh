@@ -33,7 +33,6 @@ start)
     mkdir -p "$(dirname "$log")" "$run"
     export GAMESLATE_PORT=4310
     export GAMESLATE_WEB_DIR="$app/web"
-    export GAMESLATE_REGISTRY_DIR="$tools/gameslate-registry"
     setsid bash "$0" supervise >>"$log" 2>&1 </dev/null &
     echo "$!" >"$pidfile"
     ;;

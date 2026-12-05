@@ -44,7 +44,16 @@ jobs:
           (cd themes && zip -r "${GITHUB_WORKSPACE}/dist/n64-classic-mini-theme.zip" n64-classic-mini)
       - name: Console bundle (the same build as `./run stick`, including the Torch tool)
         working-directory: frontend
+        env:
+          # GameSlate's repo is private: a fine-grained token with read-only Contents on it.
+          GAMESLATE_READ: ${{ secrets.GAMESLATE_TOKEN }}
         run: |
+          if [ -z "$GAMESLATE_READ" ]; then
+            echo "::error::GAMESLATE_TOKEN is not set (repo settings, Actions secrets); the bundle builds GameSlate from its private repo"
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${GAMESLATE_READ}@github.com/Ryandev/gameslate".insteadOf \
+            "https://github.com/Ryandev/gameslate"
           ./run bundle "${GITHUB_WORKSPACE}/dist/n64mini-bundle"
           cp ../LICENSE "${GITHUB_WORKSPACE}/dist/n64mini-bundle/"
           tar -C "${GITHUB_WORKSPACE}/dist" -czf "${GITHUB_WORKSPACE}/dist/n64mini-bundle.tar.gz" n64mini-bundle

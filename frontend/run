@@ -206,7 +206,8 @@ shot() {
 # bundle/ (the manifest, install.sh, console/ config files) plus what the manifest names that isn't
 # downloaded on the console: the theme, the console's Python, and Torch, built at the commit pinned as
 # tool:torch's version (no release has it). GameSlate (system AC-S10) comes too: Node, checked against
-# the manifest's sha256; GameSlate and its registry at their pinned commits; and segno for its panel.
+# the manifest's sha256; GameSlate at its pinned commit (its own build fetches its plugins); and
+# segno for its panel.
 BUILD_DIR="$REPO_ROOT/test_harness/build"
 
 manifest_field() {  # prints field $3 (dotted: fetch.url) of component $2 in manifest $1
@@ -262,20 +263,6 @@ gameslate_build() {  # prints the path of GameSlate built at commit $1 from a fr
     echo "$out"
 }
 
-registry_export() {  # prints the path of GameSlate's registry at commit $1 (its files, no history)
-    local sha="$1" src="$BUILD_DIR/gameslate-registry-src" out="$BUILD_DIR/gameslate-registry-$1"
-    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || abort "tool:gameslate-registry's version must be a full commit hash, got: $sha"
-    if [ ! -f "$out/index.json" ]; then
-        [ -n "${GAMESLATE_REGISTRY_GIT:-}" ] \
-            || abort "set GAMESLATE_REGISTRY_GIT to GameSlate's registry repo (a path or URL): it isn't on GitHub yet"
-        git_at "$GAMESLATE_REGISTRY_GIT" "$sha" "$src"
-        rm -rf "$out.tmp" && mkdir -p "$out.tmp"
-        git -C "$src" archive "$sha" | tar -x -C "$out.tmp"
-        mv "$out.tmp" "$out"
-    fi
-    echo "$out"
-}
-
 torch_build() {  # prints the path of a Torch binary built at commit $1 (cached per commit)
     local sha="$1" src="$BUILD_DIR/torch-src" out="$BUILD_DIR/torch-$1"
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || abort "tool:torch's version must be a full commit hash, got: $sha"
@@ -302,7 +289,6 @@ bundle() {
     local node; node="$(node_fetch "$(manifest_field "$manifest" tool:node version)" \
         "$(manifest_field "$manifest" tool:node fetch.url)" "$(manifest_field "$manifest" tool:node fetch.sha256)")"
     local gameslate; gameslate="$(gameslate_build "$(manifest_field "$manifest" tool:gameslate version)")"
-    local registry; registry="$(registry_export "$(manifest_field "$manifest" tool:gameslate-registry version)")"
     mkdir -p "$out/tools/torch" "$out/python/n64mini"
     cp "$manifest" "$out/n64mini.json"
     # The owner's ScreenScraper login (.env.agent, git-ignored) goes into this bundle's copy of the
@@ -357,7 +343,6 @@ PY
     cp "$BUILD_DIR/torch-src/LICENSE" "$out/tools/torch/LICENSE"
     cp -r "$node" "$out/tools/node"
     cp -r "$gameslate" "$out/tools/gameslate"
-    cp -r "$registry" "$out/tools/gameslate-registry"
     # segno (BSD-3-Clause) draws the GameSlate panel's QR code; Batocera lacks it (theme AC-T22).
     local segno; segno="$(uv run python -c 'import pathlib, segno; print(pathlib.Path(segno.__file__).parent)')"
     cp -r "$segno" "$out/python/segno"

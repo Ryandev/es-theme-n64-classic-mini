@@ -32,7 +32,6 @@ SOURCES = {
     "tools/torch": None,  # built at the pinned commit, not in the repo
     "tools/node": None,  # downloaded and checked against the manifest (AC-S10)
     "tools/gameslate": None,  # built at the pinned commit (AC-S10)
-    "tools/gameslate-registry": None,  # exported at the pinned commit (AC-S10)
     "python/segno": None,  # copied from the frontend's environment (AC-S10)
 }
 # The `frontend/run bundle` lines that put each of those in the bundle, with its licence.
@@ -47,7 +46,6 @@ BUILT = {
         'cp "$src/LICENSE" "$out.tmp/LICENSE"',
         'cp -r "$src/packages/web/dist" "$out.tmp/web"',
     ),
-    "tools/gameslate-registry": ('cp -r "$registry" "$out/tools/gameslate-registry"',),
     "python/segno": ('cp -r "$segno" "$out/python/segno"', '"$out/python/segno/LICENSE"'),
 }
 
@@ -191,8 +189,7 @@ def test_gameslate_ships_pinned_and_off() -> None:
     """System AC-S10: GameSlate comes on the stick at pinned versions, and nothing turns it on."""
     comps = _components()
     raw = {c["name"]: c for c in json.loads((BUNDLE / "n64mini.json").read_text())["components"]}
-    for name in ("tool:gameslate", "tool:gameslate-registry"):
-        assert re.fullmatch(r"[0-9a-f]{40}", comps[name].version), name  # a whole commit
+    assert re.fullmatch(r"[0-9a-f]{40}", comps["tool:gameslate"].version)  # a whole commit
     node = raw["tool:node"]
     assert node["fetch"]["url"] == (
         f"https://nodejs.org/dist/{node['version']}/node-{node['version']}-linux-x64.tar.xz"
@@ -207,7 +204,7 @@ def test_gameslate_ships_pinned_and_off() -> None:
 
     # Where the console code and the service script look is where setup puts things.
     tools = PurePosixPath("/userdata/system/n64mini/tools")
-    for name in ("tool:node", "tool:gameslate", "tool:gameslate-registry"):
+    for name in ("tool:node", "tool:gameslate"):
         assert _installed(name).parent == tools, name
     assert _installed("tool:gameslate", "gameslate.mjs") == USERDATA / gs.DAEMON
     assert _installed("service:gameslate") == USERDATA / gs.SERVICE_FILE
@@ -217,7 +214,9 @@ def test_gameslate_ships_pinned_and_off() -> None:
     assert f"tools=${{N64MINI_TOOLS:-{tools}}}" in script
     assert "node=$tools/node/bin/node" in script
     assert "app=$tools/gameslate\n" in script
-    assert 'GAMESLATE_REGISTRY_DIR="$tools/gameslate-registry"' in script
+    # GameSlate brings its own game data (its plugins); the console bundle adds none.
+    assert "GAMESLATE_REGISTRY_DIR" not in script
+    assert "tool:gameslate-registry" not in comps
     assert f"GAMESLATE_PORT={gs.PORT}" in script
     # segno sits beside the console package, so the top bar imports it; it's installed first.
     assert _installed("python-segno").parent == _installed("python").parent
