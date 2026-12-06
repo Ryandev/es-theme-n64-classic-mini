@@ -21,12 +21,15 @@ from pathlib import Path
 
 from PIL import Image
 
+from n64mini.console import gameslate_panel
+from n64mini.console.gameslate import State, Urls
 from n64mini.harness.compare import run
 from n64mini.harness.render import render_view
-from n64mini.paths import GOLDEN_REFERENCE
+from n64mini.paths import GOLDEN_REFERENCE, REPO_ROOT
 from tests.conftest import N64_THEME
 
 GOLDEN = Path(__file__).with_name("golden") / "render_hashes.json"
+PANEL_FONTS = REPO_ROOT / "themes/n64-classic-mini/fonts"
 
 
 def _digest(image: Image.Image) -> str:
@@ -46,3 +49,40 @@ def test_game_list_render_matches_golden(tmp_path: Path) -> None:
         GOLDEN.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     expected: dict[str, str] = json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert actual == expected, "render changed; see module docstring to refresh"
+
+
+# ------------------------------------------------------------------ the GameSlate panel
+
+PANEL_GOLDEN = Path(__file__).with_name("golden") / "gameslate_panel_hashes.json"
+_LAN = "http://192.168.1.42:4310/"
+
+
+def _panel_state(
+    *, installed: bool = True, on: bool = True, up: bool = True, lan: str | None = _LAN
+) -> State:
+    return State(installed, on, up, Urls(lan, "http://batocera.local:4310/"))
+
+
+# Every look the panel has on the console: the QR code once it serves, and each message without.
+PANEL_LOOKS: dict[str, tuple[State, str | None]] = {
+    "on_with_qr": (_panel_state(), None),
+    "starting": (_panel_state(up=False), None),
+    "turning_on": (_panel_state(on=False, up=False), "Turning on..."),
+    "off": (_panel_state(on=False, up=False), None),
+    "not_installed": (_panel_state(installed=False, on=False, up=False), None),
+    "no_network": (_panel_state(lan=None), None),
+}
+
+
+def test_the_gameslate_panel_renders_as_golden() -> None:
+    """Pins how each panel state looks (theme AC-T22); ``test_gameslate`` checks what it says.
+
+    After an intentional change, review it and refresh the hashes with ``UPDATE_GOLDEN=1``.
+    """
+    actual: dict[str, str] = {}
+    for name, (state, note) in PANEL_LOOKS.items():
+        actual[name] = _digest(gameslate_panel.render(state, (480, 496), PANEL_FONTS, note))
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        PANEL_GOLDEN.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n", "utf-8")
+    expected: dict[str, str] = json.loads(PANEL_GOLDEN.read_text(encoding="utf-8"))
+    assert actual == expected, "panel changed; see this test's docstring to refresh"
