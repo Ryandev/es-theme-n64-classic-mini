@@ -626,6 +626,7 @@ case "$target" in
     design-check) design_check "$@" ;;
     vm)       vm "$@" ;;
     bundle)   bundle "$@" ;;
+    gameslate-pin) uv run python tools/gameslate_pin.py "$@" ;;
     stick)    stick "$@" ;;
     format)   uv run ruff check --fix .; uv run ruff format . ;;
     files)    "files_${1:?usage: ./run files all|text|shell}" ;;
@@ -653,6 +654,8 @@ Targets:
             test_harness/live/launches.jsonl)
   bundle D  assemble the console bundle (bundle/n64mini.json, Torch built at its pin, the
             console Python) into folder D
+  gameslate-pin [vX.Y.Z]  pin GameSlate's release (default: its latest) in bundle/n64mini.json,
+            once the archive matches its published SHA-256; lists the plugins it carries
   stick S   write the bundle to a mounted USB stick S (under WSL a Windows drive, /mnt/e), as
             S/n64mini-bundle; --image FILE writes a partitioned FAT image for the VM
   vm X      Batocera 43.1 VM in QEMU (AC-S08): create|start|stop|ssh [cmd]|copy SRC.. DEST|

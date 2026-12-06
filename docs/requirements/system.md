@@ -240,13 +240,17 @@ network needed on the console:
 | `service:gameslate` | `bundle/console/gameslate-service.sh` as the Batocera user service `gameslate` | `content` |
 
 Where `frontend/run bundle` gets GameSlate: **its public release** (owner, 2026-12-05: GameSlate's
-own CI publishes them; its source repo is private, so the n64 project never builds it). The release
+own CI publishes them, so the n64 project never builds it). The release
 is a `.tar.gz` with one top-level folder holding `gameslate.mjs`, `web/index.html` and `LICENSE`
 (plus the WebAssembly and `plugins/` its build makes); the bundle refuses an archive without those.
 To try a GameSlate that isn't released yet, `GAMESLATE_GIT=<clone or URL>` (and optionally
 `GAMESLATE_REF`, default the manifest's version) builds it from source instead (`yarn install
 --immutable`, `yarn build`, needing Node and Yarn on the PC). Until `tool:gameslate` pins a release,
-the bundle stops and says to set one or the other. GameSlate's
+the bundle stops and says to set one or the other.
+`frontend/run gameslate-pin [vX.Y.Z]` moves the pin to a release (default: GameSlate's latest): it
+downloads the archive, refuses it unless it matches the SHA-256 the release publishes beside it and
+holds the files above, rewrites only `tool:gameslate`'s version, `fetch.url` and `fetch.sha256`,
+and lists the plugin versions the release carries. GameSlate's
 game data is GameSlate's to ship: its build fetches its preset plugins itself, and the console
 bundle adds no data of its own (GameSlate's separate registry was dropped from the bundle on
 2026-12-05, owner).
@@ -271,7 +275,7 @@ Facts it rests on (the 43.1 VM, 2026-12-04, GameSlate `ef9a7be` with Node v22.14
 
 - **Status:** done (gate; harness: `frontend/run bundle` built GameSlate `ef9a7be` from a fresh checkout and fetched Node v22.14.0 against its sha256. On the 43.1 VM, 2026-12-04, setup installed all five components and left `system.services` as `n64mini`. Turned on from the top bar, the service ran the daemon and Batocera restarted it at boot; turned off, it stopped and was disabled)
 - **Verify:** gate, harness
-- **Tests:** `test_bundle.py::test_gameslate_ships_pinned_and_off`, `test_gameslate.py::test_the_service_starts_stops_and_reports_the_daemon`
+- **Tests:** `test_bundle.py::test_gameslate_ships_pinned_and_off`, `test_gameslate.py::test_the_service_starts_stops_and_reports_the_daemon`, `test_gameslate_pin.py::test_main_pins_a_release_that_matches_its_checksum`, `test_gameslate_pin.py::test_main_refuses_a_download_that_does_not_match`, `test_gameslate_pin.py::test_pinning_changes_only_gameslates_entry`
 
 ### AC-S11: The console is called N64MINI on the network
 
