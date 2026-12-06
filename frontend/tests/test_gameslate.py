@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import http.server
+import json
 import os
 import signal
 import socket
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 FONTS = REPO_ROOT / "themes/n64-classic-mini/fonts"
 SERVICE = REPO_ROOT / "bundle/console/gameslate-service.sh"
 LAN = "http://192.168.1.42:4310/"
+PAIRING_HEX = "ab" * 16  # the shape GameSlate makes: 16 bytes in hex
+PAIRED = f"{LAN}#token={PAIRING_HEX}"
 # `ip -4 -o addr show scope global` on a console with Docker, Tailscale and Wi-Fi.
 _TAIL = "\\       valid_lft forever\n"
 IP_OUTPUT = (
@@ -135,6 +138,12 @@ def test_urls_use_the_lan_address_and_the_hostname(tmp_path: Path) -> None:
     assert gs.urls("192.168.1.42", "BATOCERA") == Urls(LAN, "http://batocera.local:4310/")
     assert gs.urls("10.0.0.9", "Mini.home.lan").mdns == "http://mini.local:4310/"
     assert gs.urls(None, "BATOCERA").lan is None  # no network: no QR code
+    # Once GameSlate has its token, both addresses carry it, so a phone that opens one is paired.
+    assert gs.urls("192.168.1.42", "BATOCERA", PAIRING_HEX) == Urls(
+        PAIRED, f"http://batocera.local:4310/#token={PAIRING_HEX}"
+    )
+    assert gs.without_token(PAIRED) == LAN
+    assert gs.without_token(LAN) == LAN
     calls: list[list[str]] = []
     asked: list[str] = []
 
@@ -152,13 +161,41 @@ def test_urls_use_the_lan_address_and_the_hostname(tmp_path: Path) -> None:
     )
     assert slate.state() == State(
         installed=True, on=True, answering=True, urls=Urls(LAN, "http://batocera.local:4310/")
-    )
+    )  # GameSlate hasn't started yet, so there's no token to carry
     assert calls == [["ip", "-4", "-o", "addr", "show", "scope", "global"]]
+    config = tmp_path / gs.DAEMON_CONFIG
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"pairingToken": PAIRING_HEX, "lastKnownIp": "192.168.1.42"}))
+    assert slate.state().urls.lan == PAIRED
+    config.unlink()
     assert slate.answering()
     (tmp_path / gs.CONF).write_text("")
     asked.clear()
     assert not slate.state().answering  # off: the daemon isn't even asked
     assert asked == []
+
+
+@pytest.mark.parametrize(
+    ("config", "token"),
+    [
+        (f'{{"pairingToken": "{PAIRING_HEX}"}}', PAIRING_HEX),
+        (f'{{"pairingToken": "  {PAIRING_HEX}\\n"}}', PAIRING_HEX),  # GameSlate trims it too
+        ('{"pairingToken": "not-hex!"}', None),  # the page would drop it
+        ('{"pairingToken": ""}', None),
+        ('{"pairingToken": 42}', None),
+        ('{"lastKnownIp": "192.168.1.42"}', None),
+        ("[]", None),
+        ("{not json", None),
+        ("", None),
+    ],
+)
+def test_the_pairing_token_is_read_as_the_page_takes_it(config: str, token: str | None) -> None:
+    assert gs.pairing_token(config) == token
+
+
+def test_an_unreadable_config_means_no_token(tmp_path: Path) -> None:
+    (tmp_path / gs.DAEMON_CONFIG).mkdir(parents=True)  # a folder where the file goes
+    assert GameSlate(tmp_path).token() is None
 
 
 def test_the_lan_address_skips_virtual_interfaces(tmp_path: Path) -> None:
@@ -195,6 +232,8 @@ def test_the_qr_code_decodes_to_the_lan_url(size: tuple[int, int]) -> None:
     img = panel.render(_state(), size, FONTS)
     assert img.size == size
     assert _decoded(img) == [LAN]  # read back by an independent decoder (zxing-cpp)
+    # With the pairing token: the longer address still reads back whole at every size.
+    assert _decoded(panel.render(_state(lan=PAIRED), size, FONTS)) == [PAIRED]
     long_url = "http://192.168.100.200:4310/"
     assert _decoded(panel.render(_state(lan=long_url), size, FONTS)) == [long_url]
     rows = panel.qr_modules(LAN)
@@ -231,6 +270,17 @@ def test_the_panel_says_what_state_gameslate_is_in(
     assert bool(_decoded(img)) is qr
     no_fonts = panel.render(state, (480, 496), FONTS / "missing")  # Pillow's own font
     assert bool(_decoded(no_fonts)) is qr
+
+
+def test_the_panel_prints_the_addresses_without_the_token() -> None:
+    state = State(
+        installed=True,
+        on=True,
+        answering=True,
+        urls=gs.urls("192.168.1.42", "BATOCERA", PAIRING_HEX),
+    )
+    assert panel.qr_url(state) == PAIRED  # the phone gets the token from the QR code
+    assert panel.address_lines(PAIRED, state)[:2] == [LAN, "http://batocera.local:4310/"]
 
 
 def test_the_panel_suggests_reserving_the_address() -> None:

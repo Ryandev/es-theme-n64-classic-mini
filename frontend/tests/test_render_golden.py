@@ -54,7 +54,7 @@ def test_game_list_render_matches_golden(tmp_path: Path) -> None:
 # ------------------------------------------------------------------ the GameSlate panel
 
 PANEL_GOLDEN = Path(__file__).with_name("golden") / "gameslate_panel_hashes.json"
-_LAN = "http://192.168.1.42:4310/"
+_LAN = f"http://192.168.1.42:4310/#token={'ab' * 16}"  # as a console has it
 
 
 def _panel_state(

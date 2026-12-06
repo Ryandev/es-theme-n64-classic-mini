@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Final
 import segno
 from PIL import Image, ImageDraw, ImageFont
 
+from n64mini.console.gameslate import without_token
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -73,10 +75,12 @@ RESERVE_TIP: Final = "Tip: reserve this address on your router"
 def address_lines(url: str, state: State) -> list[str]:
     """The text under the QR code: its address, the console's name, and the router tip.
 
-    The tip is there because a phone's bookmark and GameSlate's saved settings follow the
-    address, and a DHCP reservation keeps the address the same (AC-T22).
+    The addresses are printed without the pairing token, which only the QR code carries: nobody
+    types 32 hex digits, and the line would no longer fit. The tip is there because a phone's
+    bookmark and GameSlate's saved settings follow the address, and a DHCP reservation keeps the
+    address the same (AC-T22).
     """
-    return [url, state.urls.mdns, RESERVE_TIP]
+    return [without_token(url), without_token(state.urls.mdns), RESERVE_TIP]
 
 
 def prompt_text(state: State) -> str:

@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import json
 import re
 import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from n64mini.console import batocera_conf
 
@@ -32,6 +33,10 @@ CONF: Final = Path(batocera_conf.PATH)  # under the userdata folder
 DAEMON: Final = Path("system/n64mini/tools/gameslate/gameslate.mjs")
 SERVICE_FILE: Final = Path("system/services") / SERVICE
 SERVICES_KEY: Final = "system.services"
+# GameSlate's own settings (its ~/.config/gameslate; root's home on Batocera is /userdata/system).
+# The daemon writes its pairing token there the first time it starts.
+DAEMON_CONFIG: Final = Path("system/.config/gameslate/config.json")
+_TOKEN_RE: Final = re.compile(r"[0-9a-fA-F]+")  # what GameSlate's page takes from #token=
 # Interfaces GameSlate's own address finder skips (its getPrimaryLanIp), plus the loopback.
 VIRTUAL_INTERFACES: Final = ("lo", "docker", "podman", "tailscale")
 _ADDR_RE: Final = re.compile(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/")
@@ -58,21 +63,48 @@ def lan_address(ip_output: str) -> str | None:
     return None
 
 
+def pairing_token(config_text: str) -> str | None:
+    """The pairing token in GameSlate's ``config.json``, or None without one its page would take.
+
+    The page reads ``#token=`` only when it's hex; anything else would be dropped there anyway.
+    """
+    try:
+        config = json.loads(config_text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(config, dict):
+        return None
+    token = cast("dict[str, object]", config).get("pairingToken")
+    if isinstance(token, str) and _TOKEN_RE.fullmatch(token.strip()):
+        return token.strip()
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class Urls:
-    """Where a phone reaches GameSlate: the LAN address (the QR code) and the console's name."""
+    """Where a phone reaches GameSlate: the LAN address (the QR code) and the console's name.
+
+    Both carry ``#token=`` once GameSlate has made its pairing token, so a phone that opens one
+    is paired: it can change things (build maps, pins, plugins), not just look (owner, 2026-12-06).
+    """
 
     lan: str | None
     mdns: str
 
 
-def urls(ip: str | None, hostname: str) -> Urls:
-    """GameSlate's addresses for an IP (None: no network) and the console's hostname."""
+def urls(ip: str | None, hostname: str, token: str | None = None) -> Urls:
+    """GameSlate's addresses for an IP (None: no network), the hostname and the pairing token."""
     name = hostname.split(".", 1)[0].lower()
+    pairing = f"#token={token}" if token else ""
     return Urls(
-        lan=f"http://{ip}:{PORT}/" if ip else None,
-        mdns=f"http://{name}.local:{PORT}/",
+        lan=f"http://{ip}:{PORT}/{pairing}" if ip else None,
+        mdns=f"http://{name}.local:{PORT}/{pairing}",
     )
+
+
+def without_token(url: str) -> str:
+    """The address as a person reads it: without the ``#token=`` a phone gets from the QR code."""
+    return url.split("#", 1)[0]
 
 
 def answering(host: str = "127.0.0.1", port: int = PORT, timeout: float = 0.5) -> bool:
@@ -133,6 +165,14 @@ class GameSlate:
             return None
         return lan_address(out.stdout) if out.returncode == 0 else None
 
+    def token(self) -> str | None:
+        """GameSlate's pairing token, or None before its first start made one."""
+        try:
+            text = (self.userdata / DAEMON_CONFIG).read_text(encoding="utf-8")
+        except OSError:  # not started yet (no file), or unreadable: the page still views
+            return None
+        return pairing_token(text)
+
     def state(self) -> State:
         """Everything the panel needs, read now."""
         on = self.on()
@@ -140,7 +180,7 @@ class GameSlate:
             installed=self.installed(),
             on=on,
             answering=on and self.probe(),
-            urls=urls(self.address(), self.hostname()),
+            urls=urls(self.address(), self.hostname(), self.token()),
         )
 
     def set_on(self, *, on: bool) -> None:
