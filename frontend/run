@@ -206,7 +206,7 @@ shot() {
 # bundle/ (the manifest, install.sh, console/ config files) plus what the manifest names that isn't
 # downloaded on the console: the theme, the console's Python, and Torch, built at the commit pinned as
 # tool:torch's version (no release has it). GameSlate (system AC-S10) comes too: Node, checked against
-# the manifest's sha256; GameSlate at its pinned commit (its own build fetches its plugins); and
+# the manifest's sha256; GameSlate's release, likewise (or built from a clone, if asked); and
 # segno for its panel.
 BUILD_DIR="$REPO_ROOT/test_harness/build"
 
@@ -222,7 +222,7 @@ git_at() {  # checks out commit $2 of repo $1 into $3 (cloned on first use)
     local repo="$1" sha="$2" src="$3"
     [ -d "$src/.git" ] || git clone -q "$repo" "$src" >&2
     git -C "$src" fetch -q origin "$sha" >&2
-    git -C "$src" -c advice.detachedHead=false checkout -q "$sha" >&2
+    git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD >&2  # a commit, tag or branch
 }
 
 node_fetch() {  # prints the path of Node $1 (bin/node, LICENSE) from URL $2, refused unless sha256 is $3
@@ -244,12 +244,37 @@ node_fetch() {  # prints the path of Node $1 (bin/node, LICENSE) from URL $2, re
     echo "$out"
 }
 
-gameslate_build() {  # prints the path of GameSlate built at commit $1 from a fresh checkout (cached)
-    local sha="$1" src="$BUILD_DIR/gameslate-src" out="$BUILD_DIR/gameslate-$1"
-    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || abort "tool:gameslate's version must be a full commit hash, got: $sha"
+gameslate_check() {  # stops unless folder $1 holds what the console runs (theme AC-T22, system AC-S10)
+    local dir="$1" from="$2" needed
+    for needed in gameslate.mjs web/index.html LICENSE; do
+        [ -f "$dir/$needed" ] || abort "GameSlate from $from has no $needed"
+    done
+}
+
+gameslate_fetch() {  # prints the path of GameSlate's release $1 from URL $2, refused unless sha256 is $3
+    local version="$1" url="$2" sha="$3" out="$BUILD_DIR/gameslate-$1"
     if [ ! -f "$out/gameslate.mjs" ]; then
-        command -v corepack >/dev/null || abort "GameSlate's build needs Node (with corepack, for Yarn) on this PC"
-        git_at "${GAMESLATE_GIT:-https://github.com/Ryandev/gameslate}" "$sha" "$src"
+        local archive="$BUILD_DIR/${url##*/}"
+        mkdir -p "$BUILD_DIR"
+        curl -fsSL -o "$archive.part" "$url" || abort "couldn't download GameSlate from $url"
+        echo "$sha  $archive.part" | sha256sum -c --quiet >&2 \
+            || abort "GameSlate's download doesn't match tool:gameslate's sha256 in the manifest"
+        rm -rf "$out.tmp" && mkdir -p "$out.tmp"
+        tar -xzf "$archive.part" -C "$out.tmp" --strip-components=1 || abort "$url isn't a .tar.gz"
+        rm -f "$archive.part"
+        gameslate_check "$out.tmp" "$url"
+        mv "$out.tmp" "$out"
+    fi
+    echo "$out"
+}
+
+gameslate_build() {  # prints the path of GameSlate built from repo $1 at ref $2, from a fresh checkout
+    local src="$BUILD_DIR/gameslate-src" sha
+    command -v corepack >/dev/null || abort "GameSlate's build needs Node (with corepack, for Yarn) on this PC"
+    git_at "$1" "$2" "$src"
+    sha="$(git -C "$src" rev-parse HEAD)"
+    local out="$BUILD_DIR/gameslate-git-$sha"
+    if [ ! -f "$out/gameslate.mjs" ]; then
         git -C "$src" clean -qfdx >&2  # nothing from an earlier build: its yarn.lock pins the rest
         local log="$BUILD_DIR/gameslate-$sha.log"
         (cd "$src" && corepack yarn install --immutable && corepack yarn build) >"$log" 2>&1 \
@@ -258,9 +283,26 @@ gameslate_build() {  # prints the path of GameSlate built at commit $1 from a fr
         cp -r "$src/dist/." "$out.tmp/"
         cp -r "$src/packages/web/dist" "$out.tmp/web"
         cp "$src/LICENSE" "$out.tmp/LICENSE"  # MIT: its notice travels with it
+        gameslate_check "$out.tmp" "$1 at $2"
         mv "$out.tmp" "$out"
     fi
     echo "$out"
+}
+
+gameslate_get() {  # prints the path of the GameSlate the manifest $1 pins (or the one asked for)
+    local manifest="$1" version
+    version="$(manifest_field "$manifest" tool:gameslate version)"
+    if [ -n "${GAMESLATE_GIT:-}" ]; then  # an unreleased GameSlate, asked for by name
+        echo "bundle: GameSlate built from $GAMESLATE_GIT at ${GAMESLATE_REF:-$version}" >&2
+        gameslate_build "$GAMESLATE_GIT" "${GAMESLATE_REF:-$version}"
+    elif python3 -c 'import json, sys
+c = next(c for c in json.load(open(sys.argv[1]))["components"] if c["name"] == "tool:gameslate")
+sys.exit(0 if "fetch" in c else 1)' "$manifest"; then
+        gameslate_fetch "$version" "$(manifest_field "$manifest" tool:gameslate fetch.url)" \
+            "$(manifest_field "$manifest" tool:gameslate fetch.sha256)"
+    else
+        abort "tool:gameslate pins no release yet (fetch.url, fetch.sha256): pin GameSlate's release, or set GAMESLATE_GIT to build it from a clone"
+    fi
 }
 
 torch_build() {  # prints the path of a Torch binary built at commit $1 (cached per commit)
@@ -288,7 +330,7 @@ bundle() {
     local torch; torch="$(torch_build "$sha")"
     local node; node="$(node_fetch "$(manifest_field "$manifest" tool:node version)" \
         "$(manifest_field "$manifest" tool:node fetch.url)" "$(manifest_field "$manifest" tool:node fetch.sha256)")"
-    local gameslate; gameslate="$(gameslate_build "$(manifest_field "$manifest" tool:gameslate version)")"
+    local gameslate; gameslate="$(gameslate_get "$manifest")"
     mkdir -p "$out/tools/torch" "$out/python/n64mini"
     cp "$manifest" "$out/n64mini.json"
     # The owner's ScreenScraper login (.env.agent, git-ignored) goes into this bundle's copy of the

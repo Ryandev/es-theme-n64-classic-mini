@@ -185,11 +185,23 @@ def test_the_service_has_a_name_batocera_accepts_and_finds_the_stick() -> None:
     assert "exit" not in text[text.index("for bundle") : loop_end]  # an update doesn't skip it
 
 
+def _function(script: str, name: str) -> str:
+    """The body of shell function ``name`` in ``script`` (up to its closing brace at column 0)."""
+    start = script.index(f"\n{name}() {{")
+    return script[start : script.index("\n}\n", start)]
+
+
 def test_gameslate_ships_pinned_and_off() -> None:
     """System AC-S10: GameSlate comes on the stick at pinned versions, and nothing turns it on."""
     comps = _components()
     raw = {c["name"]: c for c in json.loads((BUNDLE / "n64mini.json").read_text())["components"]}
-    assert re.fullmatch(r"[0-9a-f]{40}", comps["tool:gameslate"].version)  # a whole commit
+    gameslate = raw["tool:gameslate"]
+    if "fetch" in gameslate:  # a published release, checked like Node
+        assert gameslate["fetch"]["url"].startswith("https://")
+        assert gameslate["fetch"]["url"].endswith(".tar.gz")
+        assert re.fullmatch(r"[0-9a-f]{64}", gameslate["fetch"]["sha256"])
+    else:  # no release yet: only an explicit GAMESLATE_GIT build, at a whole commit
+        assert re.fullmatch(r"[0-9a-f]{40}", comps["tool:gameslate"].version)
     node = raw["tool:node"]
     assert node["fetch"]["url"] == (
         f"https://nodejs.org/dist/{node['version']}/node-{node['version']}-linux-x64.tar.xz"
@@ -198,9 +210,25 @@ def test_gameslate_ships_pinned_and_off() -> None:
     assert comps["tool:node"].executable == ("bin/node",)
     run = (REPO / "frontend" / "run").read_text()
     assert "sha256sum -c" in run  # Node is refused unless it matches
-    assert "GAMESLATE_GIT:-https://github.com/Ryandev/gameslate" in run
-    assert "corepack yarn install --immutable && corepack yarn build" in run
-    assert 'git -C "$src" clean -qfdx' in run  # a fresh checkout, nothing left from before
+    # GameSlate's release is refused unless it matches, and unless it holds what the console runs.
+    fetch = _function(run, "gameslate_fetch")
+    assert "sha256sum -c" in fetch
+    assert "gameslate_check" in fetch
+    check = _function(run, "gameslate_check")
+    for needed in ("gameslate.mjs", "web/index.html", "LICENSE"):
+        assert needed in check, needed
+    # Building from source is only ever asked for (GAMESLATE_GIT), never a default: the repo is
+    # private. It builds a fresh checkout and is checked the same way.
+    assert not re.search(r"GAMESLATE_GIT:-[^}]", run)  # no default repo to fall back to
+    build = _function(run, "gameslate_build")
+    assert "corepack yarn install --immutable && corepack yarn build" in build
+    assert 'git -C "$src" clean -qfdx' in build
+    assert "gameslate_check" in build
+    choose = _function(run, "gameslate_get")
+    assert choose.index("GAMESLATE_GIT") < choose.index("gameslate_fetch")  # the override wins
+    assert "abort" in choose  # neither a release nor a clone: stop and say so
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    assert "GAMESLATE_TOKEN" not in workflow  # CI reads only the public release
 
     # Where the console code and the service script look is where setup puts things.
     tools = PurePosixPath("/userdata/system/n64mini/tools")

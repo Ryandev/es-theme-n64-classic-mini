@@ -129,7 +129,11 @@
   {
    "name": "tool:gameslate",
    "kind": "files",
-   "version": "b113fe460db09045ec544438b36ad9748505ecd9",
+   "version": "v2.3.0",
+   "fetch": {
+    "url": "https://github.com/Ryandev/gameslate/releases/download/v2.3.0/gameslate-2.3.0.tar.gz",
+    "sha256": "2cd70e36de8652c0b603311a1127476faa2da6151bf030228849113ee019f088"
+   },
    "source": "tools/gameslate",
    "target": "system/n64mini/tools/gameslate"
   },
