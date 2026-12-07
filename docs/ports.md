@@ -156,9 +156,32 @@ no missing assets visible.
   interrupted"), twice, the VM nearly idle. That's GameSlate's to fix; until then GameSlate shows
   nothing for SoH on the console.
 
+**Proven for 2 Ship 2 Harkinian 4.0.2 (2026-12-07, Batocera 43.1 VM), with one small library:**
+
+- Unlike SoH, 2S2H 4.0.2 takes no ROM on its command line (`mm/2s2h/BenPort.cpp`, `InitOTR()`
+  has no arguments). It converts only after two SDL message boxes: "No O2R files found. Generate
+  one now?" and "Rom detected: … Use this rom?" for a ROM in its app folder (`SHIP_HOME`). In both,
+  the button that Enter picks (`SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT`) is Yes.
+- The game loads SDL2 from its own `lib/`, so a 30-line preload library (`LD_PRELOAD`) can supply
+  `SDL_ShowMessageBox` and `SDL_ShowSimpleMessageBox`: it answers each box with its Enter-key
+  default, unseen, and logs the box. Built with plain `gcc -shared -fPIC`, it needs only
+  glibc 2.3.4 symbols and loads on stock Batocera.
+- `env -u DISPLAY LD_PRELOAD=<lib> SHIP_HOME=<dir> 2s2h.elf`, with the owner's US 1.0 `.z64` in
+  `<dir>`, answered "Generate" and "Use this rom" (US 1.0, CRC `5354631C`) and wrote
+  `<dir>/mm.o2r` (36 MB, 50,496 entries, every CRC good) in 36 s, peak 399 MB. Afterwards it
+  either exits or carries on running the game's opening with no screen (both seen), so the setup
+  step waits until `mm.o2r` reads as a complete zip, then stops the game if it's still running.
+- Without the library and with `SHIP_HOME` holding that `mm.o2r`, 2S2H started with no dialog and
+  drew Majora's Mask's opening.
+- GameSlate v2.3.0 attached to it ("Attached directly to 2ship2harkinian"); its `shipofharkinian`
+  plugin was switched off on its first poll, here with the cause: "poll took 514 ms (budget
+  250 ms)", and GameSlate then logged an error trace from its views (`describeState`) for the
+  switched-off plugin. The same as for SoH: GameSlate's to fix.
+
 **Still open:**
-- 2 Ship 2 Harkinian 4.0.2 (the build GameSlate's Zelda plugin reads for Majora's Mask): the same
-  check, expected to pass the same way (same ZAPDTR/OTRExporter family).
+- `port:soh` and `port:2s2h` in `bundle/n64mini.json` (2S2H replacing Zelda64Recomp for Majora's
+  Mask, so GameSlate's Zelda plugin can read both games), the answering library built by
+  `frontend/run bundle`, and launching both from their cards.
 - Torch's only release is v1.0.0 (2024), so we build it, per port pin, and ship the binary in the
   bundle. Each HarbourMasters port pins its own Torch commit and needs its own check.
 - **Star Fox 64:** uses `Starfox64Recomp` 1.0.3 (`port:starfox64`) with the owner's US 1.1 dump
