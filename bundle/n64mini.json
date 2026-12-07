@@ -1,5 +1,5 @@
 {
- "about": "What n64mini-setup installs on the console (system.md AC-S02..S07), in order. Checksums and ROM SHA-1s checked 2026-11-06: docs/ports.md. `frontend/run bundle` adds python/ (the console package), theme/ tools/torch (built at the commit in its version), tools/node (downloaded and checked against its fetch.sha256), tools/gameslate (built at the commit in its version) and python/segno (system.md AC-S10).",
+ "about": "What n64mini-setup installs on the console (system.md AC-S02..S07), in order. Checksums and ROM SHA-1s checked 2026-11-06: docs/ports.md. `frontend/run bundle` adds python/ (the console package), theme/ tools/torch (built at the commit in its version), tools/sdl-answer (built from bundle/sdl-answer, version: the first 16 hex digits of its SHA-256), tools/node (downloaded and checked against its fetch.sha256), tools/gameslate (built at the commit in its version) and python/segno (system.md AC-S10).",
  "components": [
   {
    "name": "python-segno",
@@ -111,6 +111,13 @@
    "executable": [
     "torch"
    ]
+  },
+  {
+   "name": "tool:sdl-answer",
+   "kind": "files",
+   "version": "1a0a1ea7813f60e49e6677eab7e4576b301e1c831f823b8cbc22883764083003",
+   "source": "tools/sdl-answer",
+   "target": "system/n64mini/tools/sdl-answer"
   },
   {
    "name": "tool:node",
@@ -277,38 +284,114 @@
    ]
   },
   {
-   "name": "port:zelda64",
+   "name": "port:soh",
    "kind": "port",
-   "version": "1.2.2",
-   "url": "https://github.com/Zelda64Recomp/Zelda64Recomp/releases/download/v1.2.2/Zelda64Recompiled-v1.2.2-Linux-X64.zip",
-   "sha256": "de8b19cdb4e3ad0c10fd6d8127f7a6cc2a9eba106d89c753439178b718887c42",
+   "version": "9.1.2",
+   "url": "https://github.com/HarbourMasters/Shipwright/releases/download/9.1.2/SoH-Copper-Charlie-Linux.zip",
+   "sha256": "850745ee9224a27784918a480c62ca97d484730bc6ec2b4c5ac1db4cbfe318e7",
+   "archive": "zip",
+   "game": "The Legend of Zelda: Ocarina of Time",
+   "rom": "home/oot.z64",
+   "rom_sha1": [
+    "41b3bdc48d98c48529219919015a1af22f5057c2"
+   ],
+   "run": [
+    {
+     "argv": [
+      "{build}/soh.appimage",
+      "--appimage-extract"
+     ]
+    },
+    {
+     "argv": [
+      "env",
+      "-u",
+      "DISPLAY",
+      "-u",
+      "WAYLAND_DISPLAY",
+      "LD_PRELOAD={userdata}/system/n64mini/tools/sdl-answer/sdl_answer.so",
+      "SHIP_HOME={build}/home",
+      "{build}/squashfs-root/usr/bin/soh.elf",
+      "{build}/home/oot.z64"
+     ],
+     "cwd": "home",
+     "until": "home/oot.o2r"
+    },
+    {
+     "argv": [
+      "mv",
+      "home/oot.o2r",
+      "oot.o2r"
+     ]
+    }
+   ],
+   "remove": [
+    "home",
+    "soh.appimage",
+    "readme.txt"
+   ],
+   "links": [
+    "oot.o2r"
+   ],
+   "command": [
+    "env",
+    "SHIP_HOME={data}",
+    "{dir}/squashfs-root/usr/bin/soh.elf"
+   ]
+  },
+  {
+   "name": "port:2s2h",
+   "kind": "port",
+   "version": "4.0.2",
+   "url": "https://github.com/HarbourMasters/2ship2harkinian/releases/download/4.0.2/2Ship-Keiichi-Charlie-Linux.zip",
+   "sha256": "c97fc9440f5584f350c911ec7385778394aa62f651c6613cee0b74c0141932cb",
    "archive": "zip",
    "game": "The Legend of Zelda: Majora's Mask",
-   "rom": "mm.n64.us.1.0.z64",
+   "rom": "home/mm.z64",
    "rom_sha1": [
     "d6133ace5afaa0882cf214cf88daba39e266c078"
    ],
    "run": [
     {
      "argv": [
-      "tar",
-      "-xzf",
-      "Zelda64Recompiled.tar.gz"
+      "{build}/2ship.appimage",
+      "--appimage-extract"
+     ]
+    },
+    {
+     "argv": [
+      "env",
+      "-u",
+      "DISPLAY",
+      "-u",
+      "WAYLAND_DISPLAY",
+      "LD_PRELOAD={userdata}/system/n64mini/tools/sdl-answer/sdl_answer.so",
+      "SHIP_HOME={build}/home",
+      "{build}/squashfs-root/usr/bin/2s2h.elf"
+     ],
+     "cwd": "home",
+     "until": "home/mm.o2r"
+    },
+    {
+     "argv": [
+      "mv",
+      "home/mm.o2r",
+      "mm.o2r"
      ]
     }
    ],
    "remove": [
-    "Zelda64Recompiled.tar.gz"
+    "home",
+    "2ship.appimage",
+    "readme.txt"
    ],
    "links": [
-    "mm.n64.us.1.0.z64"
+    "mm.o2r"
    ],
    "command": [
     "env",
-    "-C",
-    "{dir}",
-    "APP_FOLDER_PATH={data}",
-    "{dir}/Zelda64Recompiled"
+    "SHIP_HOME={data}",
+    "{dir}/squashfs-root/usr/bin/2s2h.elf"
    ]
   },
   {

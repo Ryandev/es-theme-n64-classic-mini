@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -215,6 +216,56 @@ def test_a_missing_tool_or_a_hung_one_is_a_recipe_error(
         rc.prepare(_recipe(run=[{"argv": _py("import time; time.sleep(5)")}]), paths)
 
 
+# A stand-in HarbourMasters port: writes its .o2r (a zip) slowly, then goes on running, as 2 Ship
+# 2 Harkinian does after converting; or exits at once when told to (as SoH does).
+_CONVERT = (
+    "import sys, time, zipfile; "
+    "time.sleep(0.3); "
+    "z = zipfile.ZipFile(sys.argv[1] + '.part', 'w'); z.writestr('a', 'x' * 9); z.close(); "
+    "import os; os.replace(sys.argv[1] + '.part', sys.argv[1]); "
+    "sys.exit(0) if sys.argv[2] == 'exit' else time.sleep(60)"
+)
+
+
+@pytest.mark.parametrize("then", ["exit", "keep running"])
+def test_until_is_done_once_the_archive_is_whole_and_stops_the_command(
+    tmp_path: Path, then: str
+) -> None:
+    paths = _paths(tmp_path)
+    (paths.build / "home").mkdir()
+    started = time.monotonic()
+    step = {"argv": [*_py(_CONVERT), "{build}/home/mm.o2r", then], "until": "home/mm.o2r"}
+    rc.prepare(_recipe(run=[step]), paths)
+    assert time.monotonic() - started < 10  # not the 60 s the stand-in would run on
+    assert rc.whole_zip(paths.build / "home/mm.o2r")
+
+
+def test_until_fails_when_the_command_exits_without_its_archive(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    (paths.build / "half.o2r").write_bytes(b"PK\x03\x04 not finished")
+    quits = "import sys; print('no rom found', file=sys.stderr); sys.exit(1)"
+    with pytest.raises(rc.RecipeError, match=r"exited 1 without making half\.o2r: no rom found"):
+        rc.prepare(_recipe(run=[{"argv": _py(quits), "until": "half.o2r"}]), paths)
+
+
+def test_until_gives_up_after_the_timeout_and_kills_a_stubborn_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _paths(tmp_path)
+    monkeypatch.setattr(rc, "RUN_TIMEOUT", 0.3)
+    monkeypatch.setattr(rc, "STOP_GRACE", 0.2)
+    stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+    started = time.monotonic()
+    with pytest.raises(rc.RecipeError, match=r"timed out after 0\.3 seconds"):
+        rc.prepare(_recipe(run=[{"argv": _py(stubborn), "until": "x.o2r"}]), paths)
+    assert time.monotonic() - started < 10  # killed, not waited for
+
+
+def test_until_must_stay_inside_the_build_folder() -> None:
+    with pytest.raises(rc.RecipeError, match="run until must be a relative path"):
+        _recipe(run=[{"argv": ["true"], "until": "../x.o2r"}])
+
+
 def test_a_file_the_recipe_should_have_made_must_exist(tmp_path: Path) -> None:
     with pytest.raises(rc.RecipeError, match=r"should have made mk64\.o2r, but it isn't there"):
         rc.prepare(_recipe(links=["mk64.o2r"]), _paths(tmp_path))
@@ -265,7 +316,7 @@ def test_the_committed_manifest_loads_and_its_ports_fit_the_catalogue() -> None:
 
 
 # Programs a recipe may run from the system, each checked present on Batocera 43.1 (the VM).
-BATOCERA_COMMANDS = {"tar"}
+BATOCERA_COMMANDS = {"tar", "env", "mv"}
 
 
 def test_the_manifest_runs_tools_where_their_component_installs_them() -> None:
@@ -273,6 +324,11 @@ def test_the_manifest_runs_tools_where_their_component_installs_them() -> None:
     tools = {c.target for c in components if c.name.startswith("tool:")}
     for comp in components:
         for step in comp.recipe.run if comp.recipe else ():
+            for word in step.argv:  # a tool named anywhere, as LD_PRELOAD=… names the answerer
+                for used in re.findall(r"\{userdata\}/(system/n64mini/tools/[\w.-]+)/", word):
+                    assert used in tools, (comp.name, word)
+            if step.argv[0].startswith("{build}/"):
+                continue  # the port's own program, unpacked from its pinned archive
             if not step.argv[0].startswith("{userdata}/"):
                 assert step.argv[0] in BATOCERA_COMMANDS, (comp.name, step.argv[0])
                 continue

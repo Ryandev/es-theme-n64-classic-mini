@@ -85,9 +85,10 @@ a private folder (never `roms/ports`), runs the port's preparation step against 
 where it needs one, and only then lists it in `ports.json`. So a game becomes flippable only once
 its port is ready (AC-T15).
 
-- **Status:** done for Snowboard Kids 2, SpaghettiKart, Banjo-Kazooie, Bomberman 64, Majora's
-  Mask, Donkey Kong 64 and Star Fox 64 (`bundle/n64mini.json`); each further port gets its own
-  recipe and check
+- **Status:** done for Snowboard Kids 2, SpaghettiKart, Banjo-Kazooie, Bomberman 64, Ocarina of
+  Time (Ship of Harkinian), Majora's Mask (2 Ship 2 Harkinian, in place of Zelda64Recomp, so
+  GameSlate's one Zelda plugin reads both), Donkey Kong 64 and Star Fox 64 (`bundle/n64mini.json`);
+  each further port gets its own recipe and check
 - **Verify:** gate (`test_recipe.py`, `test_setup.py`), harness (the Batocera VM), console (the
   game itself running: the VM has no GPU)
 
@@ -97,7 +98,10 @@ How a recipe works (`console/recipe.py`):
   for the game, of which one must have a SHA-1 (in z64 byte order) the port accepts. Duplicate
   or wrong-version dumps are passed over. With no usable dump the port **waits**: it's retried
   on the next boot, with no failure on screen, and the CLI lists why.
-- **Preparation commands** run in the build folder (Torch, for the HarbourMasters ports).
+- **Preparation commands** run in the build folder (Torch, for SpaghettiKart; Ship of Harkinian
+  and 2 Ship 2 Harkinian convert the ROM themselves, the latter answering its two setup dialogs
+  through `tool:sdl-answer`). A command with `until` is done once that `.o2r` is a whole zip, and
+  is stopped then if it's still running.
 - **Saves and config live outside the port's folder**, in `/userdata/saves/n64mini/<port>`, so an
   update (which replaces the whole folder) keeps them. Files made from the ROM are built inside
   the port's folder and linked from there.

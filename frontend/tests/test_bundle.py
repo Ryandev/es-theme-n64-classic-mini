@@ -7,6 +7,7 @@ one side can't leave the console calling a file that isn't there.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -30,6 +31,7 @@ SOURCES = {
     "python/n64mini": PACKAGE,
     "theme": REPO / "themes" / "n64-classic-mini",
     "tools/torch": None,  # built at the pinned commit, not in the repo
+    "tools/sdl-answer": None,  # compiled from bundle/sdl-answer (AC-S04)
     "tools/node": None,  # downloaded and checked against the manifest (AC-S10)
     "tools/gameslate": None,  # built at the pinned commit (AC-S10)
     "python/segno": None,  # copied from the frontend's environment (AC-S10)
@@ -39,6 +41,10 @@ BUILT = {
     "tools/torch": (
         'cp "$torch" "$out/tools/torch/torch"',
         'cp "$BUILD_DIR/torch-src/LICENSE" "$out/tools/torch/LICENSE"',  # MIT: its notice
+    ),
+    "tools/sdl-answer": (
+        '-o "$out/tools/sdl-answer/sdl_answer.so"',
+        '"$REPO_ROOT/bundle/sdl-answer/sdl_answer.c"',
     ),
     "tools/node": ('cp -r "$node" "$out/tools/node"', '"$top/bin/node" "$top/LICENSE"'),
     "tools/gameslate": (
@@ -78,6 +84,12 @@ def test_every_bundled_source_exists_and_run_bundle_copies_it() -> None:
         assert source.exists(), comp.name
         if comp.source.startswith("console/"):
             assert '"$REPO_ROOT/bundle/update.sh" "$REPO_ROOT/bundle/console" "$out/"' in run
+
+
+def test_the_answering_library_is_versioned_by_its_source() -> None:
+    # An edit must reach consoles: setup reinstalls a component when its version moves.
+    source = (BUNDLE / "sdl-answer" / "sdl_answer.c").read_bytes()
+    assert _components()["tool:sdl-answer"].version == hashlib.sha256(source).hexdigest()
 
 
 def test_every_executable_glob_matches_a_file_in_its_source() -> None:

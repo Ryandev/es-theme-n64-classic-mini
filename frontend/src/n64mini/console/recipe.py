@@ -6,7 +6,10 @@ installed one. The recipe then, in the build folder:
 1. finds the owner's ROM of the port's game: files whose names match the catalogue's pattern,
    of which one must have a SHA-1 (in z64 byte order) the port accepts, and writes it there in
    z64 byte order (``rom``);
-2. runs its preparation commands (``run``), such as Torch building a HarbourMasters ``.o2r``;
+2. runs its preparation commands (``run``), such as Torch building a HarbourMasters ``.o2r``.
+   A command with ``until`` is done once that file is a whole archive (a ``.o2r`` is a zip): it
+   is stopped then if it's still running, as 2 Ship 2 Harkinian is, which goes on into the game
+   after converting the ROM;
 3. deletes what's no longer needed (``remove``).
 
 After ``setup`` swaps the build in, ``finish`` links files into the port's data folder
@@ -26,6 +29,9 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
+import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, cast
@@ -38,7 +44,9 @@ if TYPE_CHECKING:
 
 PORTS: Final = "system/n64mini/ports.json"  # under /userdata; flip.PORTS_FILE is this, absolute
 DATA_DIR: Final = "saves/n64mini"  # a port's saves and config, kept across its updates
-RUN_TIMEOUT: Final = 900  # seconds; Torch takes ~7 s on the VM
+RUN_TIMEOUT: Final = 900  # seconds; Torch takes ~7 s on the VM, SoH and 2S2H ~40 s
+UNTIL_POLL: Final = 0.5  # seconds between looks at an ``until`` archive
+STOP_GRACE: Final = 10  # seconds a stopped command has to exit before it's killed
 _SHA1_RE: Final = re.compile(r"[0-9a-f]{40}")
 _PLACEHOLDER_RE: Final = re.compile(r"\{(\w+)\}")
 # The first word of an N64 ROM in each byte order (z64 is the console's own).
@@ -58,10 +66,15 @@ class RomMissingError(RecipeError):
 
 @dataclass(frozen=True, slots=True)
 class Run:
-    """One preparation command, run in ``cwd`` (relative to the build folder)."""
+    """One preparation command, run in ``cwd`` (relative to the build folder).
+
+    With ``until`` (relative to the build folder), the command is done once that file is a whole
+    zip archive, whether or not it has exited.
+    """
 
     argv: tuple[str, ...]
     cwd: str = ""
+    until: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +139,12 @@ def _strings(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
 def _run(raw: object) -> Run:
     entry = cast("dict[str, object]", raw) if isinstance(raw, dict) else {}
     cwd = str(entry.get("cwd", ""))
-    return Run(_words(entry.get("argv"), "run argv"), relative(cwd, "run cwd") if cwd else "")
+    until = str(entry.get("until", ""))
+    return Run(
+        _words(entry.get("argv"), "run argv"),
+        relative(cwd, "run cwd") if cwd else "",
+        relative(until, "run until") if until else "",
+    )
 
 
 def parse(raw: Mapping[str, object]) -> Recipe:
@@ -196,18 +214,59 @@ def find_rom(roms: Path, game: str, accepted: frozenset[str], catalog: Path = CA
     raise RomMissingError(f"no dump of {game} is the version the port needs: {', '.join(tried)}")
 
 
+def whole_zip(path: Path) -> bool:
+    """Whether ``path`` is a complete zip archive (one still being written isn't)."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return zf.testzip() is None
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def _stop(proc: subprocess.Popen[bytes]) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def _finished(proc: subprocess.Popen[bytes], program: str, done: Path | None) -> bool:
+    """Wait for the command: True once it's done; False if it exited without doing its work."""
+    deadline = time.monotonic() + RUN_TIMEOUT
+    while True:
+        if done is not None and whole_zip(done):
+            return True
+        try:
+            code = proc.wait(timeout=UNTIL_POLL)
+        except subprocess.TimeoutExpired:
+            if time.monotonic() > deadline:
+                raise RecipeError(f"{program}: timed out after {RUN_TIMEOUT} seconds") from None
+            continue
+        return whole_zip(done) if done is not None else code == 0
+
+
 def _execute(step: Run, paths: Paths) -> None:
     argv = [paths.expand(w) for w in step.argv]
-    cwd = paths.build / step.cwd
-    try:
-        done = subprocess.run(  # noqa: S603 - manifest's own command, no shell (owner OK)
-            argv, cwd=cwd, capture_output=True, text=True, timeout=RUN_TIMEOUT, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise RecipeError(f"{argv[0]}: {exc}") from exc
-    if done.returncode != 0:
-        tail = "\n".join((done.stderr or done.stdout).splitlines()[-5:])
-        raise RecipeError(f"{argv[0]} exited {done.returncode}: {tail}")
+    done = paths.build / step.until if step.until else None
+    with tempfile.TemporaryFile() as out:
+        try:
+            proc = subprocess.Popen(  # noqa: S603 - manifest's own command, no shell (owner OK)
+                argv, cwd=paths.build / step.cwd, stdout=out, stderr=subprocess.STDOUT
+            )
+        except OSError as exc:
+            raise RecipeError(f"{argv[0]}: {exc}") from exc
+        try:
+            if _finished(proc, argv[0], done):
+                return
+        finally:
+            _stop(proc)
+        out.seek(0)
+        tail = "\n".join(out.read().decode(errors="replace").splitlines()[-5:])
+    made = f" without making {step.until}" if step.until else ""
+    raise RecipeError(f"{argv[0]} exited {proc.returncode}{made}: {tail}")
 
 
 def prepare(recipe: Recipe, paths: Paths, catalog: Path = CATALOG) -> None:

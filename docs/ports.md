@@ -1,6 +1,6 @@
 # Native N64 ports: what each needs on stock Batocera
 
-> **Quick-start for builders:** For step-by-step instructions on placing your ROMs onto the USB stick, letting `n64mini-setup` install all 7 ports automatically on your console, flipping between `[PORT]` and `[N64]` in the carousel (`F2`), and adding new ports to [`bundle/n64mini.json`](../bundle/n64mini.json), see the [**Setting Up Native PC Ports (`AC-S04`)**](../README.md#setting-up-native-pc-ports-ac-s04) section in [`README.md`](../README.md).
+> **Quick-start for builders:** For step-by-step instructions on placing your ROMs onto the USB stick, letting `n64mini-setup` install all 8 ports automatically on your console, flipping between `[PORT]` and `[N64]` in the carousel (`F2`), and adding new ports to [`bundle/n64mini.json`](../bundle/n64mini.json), see the [**Setting Up Native PC Ports (`AC-S04`)**](../README.md#setting-up-native-pc-ports-ac-s04) section in [`README.md`](../README.md).
 
 Research for AC-S04 (setting ports up on the console), checked 2026-11-06 to 2026-11-08 against each project's
 GitHub releases API, README, the readme inside its release zips, and the ROM-handling source
@@ -178,10 +178,26 @@ no missing assets visible.
   250 ms)", and GameSlate then logged an error trace from its views (`describeState`) for the
   switched-off plugin. The same as for SoH: GameSlate's to fix.
 
+**In the bundle (`port:soh`, `port:2s2h`; 2026-12-07, Batocera 43.1 VM, over a console that had
+Zelda64Recomp):**
+
+- One `update.sh` run installed `tool:sdl-answer` and both ports in under 2 minutes, from the
+  owner's own dumps already in `roms/n64`. Each left only `squashfs-root/` and its `.o2r` in its
+  folder, linked the `.o2r` into `saves/n64mini/<port>`, and listed its game in `ports.json`;
+  Majora's Mask's entry now runs 2S2H in place of Zelda64Recomp.
+- Flipped to Port, each card launched its game through the engine (`/launch`, as A on the card),
+  with `SHIP_HOME` the data folder: Ocarina of Time reached its title screen, Majora's Mask its
+  opening, and each wrote its config and saves there. The answering library isn't loaded at play.
+- The old `ports/zelda64` folder and `saves/n64mini/zelda64` stay: setup doesn't remove a port
+  the manifest no longer lists, and those saves are the owner's.
+- Both games ignore SIGTERM (SoH blocks it) and quit on SIGINT. Setup's stop still works (it
+  kills after `STOP_GRACE`), but see the next point.
+
 **Still open:**
-- `port:soh` and `port:2s2h` in `bundle/n64mini.json` (2S2H replacing Zelda64Recomp for Majora's
-  Mask, so GameSlate's Zelda plugin can read both games), the answering library built by
-  `frontend/run bundle`, and launching both from their cards.
+- **Quitting any port from the pad.** Batocera's exit (`hotkeygen` -> `batocera-es-swissknife
+  --emukill`) looks for an `emulatorlauncher` process, which a port launch doesn't have, so the
+  exit hotkey leaves every port running (seen with SoH; it applies to all of them). And
+  `n64mini-launch.sh` forwards SIGTERM, which these two ignore.
 - Torch's only release is v1.0.0 (2024), so we build it, per port pin, and ship the binary in the
   bundle. Each HarbourMasters port pins its own Torch commit and needs its own check.
 - **Star Fox 64:** uses `Starfox64Recomp` 1.0.3 (`port:starfox64`) with the owner's US 1.1 dump

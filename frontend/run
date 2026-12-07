@@ -383,6 +383,11 @@ PY
     # Torch is MIT: its notice must travel with the binary.
     [ -f "$BUILD_DIR/torch-src/LICENSE" ] || abort "Torch's LICENSE is missing from $BUILD_DIR/torch-src"
     cp "$BUILD_DIR/torch-src/LICENSE" "$out/tools/torch/LICENSE"
+    # tool:sdl-answer answers 2 Ship 2 Harkinian's setup dialogs (system AC-S04, docs/ports.md).
+    command -v gcc >/dev/null || abort "gcc is needed to build tool:sdl-answer"
+    mkdir -p "$out/tools/sdl-answer"
+    gcc -shared -fPIC -O2 -Wall -Wextra -Werror -o "$out/tools/sdl-answer/sdl_answer.so" \
+        "$REPO_ROOT/bundle/sdl-answer/sdl_answer.c"
     cp -r "$node" "$out/tools/node"
     cp -r "$gameslate" "$out/tools/gameslate"
     # segno (BSD-3-Clause) draws the GameSlate panel's QR code; Batocera lacks it (theme AC-T22).

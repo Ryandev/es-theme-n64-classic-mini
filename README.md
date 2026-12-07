@@ -140,7 +140,8 @@ When a matching ROM dump is present in `/userdata/roms/n64/` (verified by `.z64`
 | **Snowboard Kids 2** | [SnowboardKids2Recomp](https://github.com/cdlewis/snowboardkids2-recomp) `v2.0.2` | N64Recomp | `5ce896fd64276948bc2b8cccd8cd51c25a9f32aa` |
 | **Banjo-Kazooie** | [BanjoRecomp](https://github.com/BanjoRecomp/BanjoRecomp) `v1.0.2` | N64Recomp | `1fe1632098865f639e22c11b9a81ee8f29c75d7a` |
 | **Bomberman 64** | [BM64Recomp](https://github.com/RevoSucks/BM64Recomp) `v1.0.0` | N64Recomp | `8a7648d8105ac4fc1ad942291b2ef89aeca921c9` |
-| **The Legend of Zelda: Majora's Mask** | [Zelda64Recomp](https://github.com/Zelda64Recomp/Zelda64Recomp) `v1.2.2` | N64Recomp | `d6133ace5afaa0882cf214cf88daba39e266c078` |
+| **The Legend of Zelda: Ocarina of Time** | [Ship of Harkinian](https://github.com/HarbourMasters/Shipwright) `9.1.2` | HarbourMasters (its own `.o2r`) | `41b3bdc48d98c48529219919015a1af22f5057c2` (US 1.2) |
+| **The Legend of Zelda: Majora's Mask** | [2 Ship 2 Harkinian](https://github.com/HarbourMasters/2ship2harkinian) `4.0.2` | HarbourMasters (its own `.o2r`) | `d6133ace5afaa0882cf214cf88daba39e266c078` |
 | **Donkey Kong 64** | [DK64Recomp](https://github.com/Rainchus/Donkey-Kong-64-Recompiled) `v1.0.3` | N64Recomp | `cf806ff2603640a748fca5026ded28802f1f4a50` |
 | **Star Fox 64** | [Starfox64Recomp](https://github.com/sonicdcer/Starfox64Recomp) `1.0.3` | N64Recomp | `d8b1088520f7c5f81433292a9258c1184afa1457` |
 
