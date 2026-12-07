@@ -88,7 +88,7 @@ ignore = [
 # S603/S607: dev tools run git as a subprocess, by design (no shell, fixed executable).
 "tools/**" = ["T201", "INP001", "S603", "S607"]
 # CLI entry points report to stdout by design.
-"src/n64mini/**/{cli,compare,extract,flip,generate,launch,live,sandbox,setup,showcase,strip,suspend}.py" = ["T201"]
+"src/n64mini/**/{cli,compare,extract,flip,gameslate_maps,generate,launch,live,sandbox,setup,showcase,strip,suspend}.py" = ["T201"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

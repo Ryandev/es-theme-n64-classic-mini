@@ -1,0 +1,9 @@
+Upstream: GameSlate v2.3.0, the release `tool:gameslate` pins in bundle/n64mini.json
+(https://github.com/Ryandev/gameslate/releases/download/v2.3.0/gameslate-2.3.0.tar.gz, SHA-256
+2cd70e36de8652c0b603311a1127476faa2da6151bf030228849113ee019f088), as setup installed it on the
+Batocera 43.1 dev VM (/userdata/system/n64mini/tools/gameslate).
+Files: plugins/n64/manifest.json (the n64 plugin 0.44.0, SHA-256
+       78ea0990d27c1f9b6991dee13ea6706d9294245a36bafcbaff356956476fb187) and
+       plugins/shipofharkinian/manifest.json (0.1.0, SHA-256
+       81d5820e5c718a3ede39e9275464f7da7a960f3503d77439fe7b4a27c0f73ea3), copied verbatim on
+       2026-12-07: which games each plugin builds maps for, and from what input (system AC-S12).

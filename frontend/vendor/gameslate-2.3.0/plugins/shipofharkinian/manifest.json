@@ -1,0 +1,62 @@
+{
+    "id": "shipofharkinian",
+    "name": "Ship of Harkinian & 2 Ship 2 Harkinian",
+    "version": "0.1.0",
+    "sdkApi": 3,
+    "games": [
+        {
+            "id": "ship-of-harkinian",
+            "title": "The Legend of Zelda: Ocarina of Time (Ship of Harkinian)",
+            "inputs": [
+                {
+                    "label": "Ship of Harkinian's oot.o2r",
+                    "folders": [
+                        "~/Games/ShipOfHarkinan"
+                    ],
+                    "subfolders": [
+                        "mods"
+                    ]
+                }
+            ],
+            "downloads": [
+                {
+                    "id": "soh-source",
+                    "url": "https://codeload.github.com/HarbourMasters/Shipwright/tar.gz/0dc6989438d29513b960866539f63455701d296f",
+                    "sha256": "f92743582439ccc0e06547810bfe98b8c71778ced9f977fc8ca96e93d32b4e64"
+                }
+            ],
+            "aliases": [
+                "oot"
+            ]
+        },
+        {
+            "id": "2ship2harkinian",
+            "title": "The Legend of Zelda: Majora's Mask (2 Ship 2 Harkinian)",
+            "inputs": [
+                {
+                    "label": "2 Ship 2 Harkinian's mm.o2r",
+                    "folders": [
+                        "~/Games/2Ship2Harkinan"
+                    ],
+                    "subfolders": [
+                        "mods"
+                    ]
+                }
+            ],
+            "aliases": [
+                "mm"
+            ]
+        }
+    ],
+    "testedWith": [
+        "2.3.0"
+    ],
+    "code": {
+        "file": "live.js",
+        "sha256": "62f1af1d675c5174786cf51e07af2bb9931c5844622572cd9b5d2261e2edbfab"
+    },
+    "assets": {
+        "file": "assets.js",
+        "sha256": "4424cfe8147f4e96f3d554d304a09d5b3221c721f0c8bce9e8e2ce87b15a25c7"
+    }
+}

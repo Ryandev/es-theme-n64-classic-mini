@@ -308,6 +308,45 @@ installs the component still uses the old name.
 - **Verify:** gate, harness
 - **Tests:** `test_setup.py::test_the_console_is_named_n64mini_unless_the_owner_named_it`, `test_bundle.py::test_the_hostname_component_names_the_console_n64mini`
 
+### AC-S12: GameSlate's maps are built on the console from its own games
+
+GameSlate draws its maps from the player's own files: an N64 game's from its ROM, Ship of
+Harkinian's and 2 Ship 2 Harkinian's from the `.o2r` each port built from its ROM at setup
+(AC-S04). It builds them only when asked, from its web panel's Plugins section or with
+`gameslate extract-assets`, so a fresh console had none (owner, 2026-12-07: setup builds them).
+
+At every boot the service starts `n64mini.console.gameslate_maps` detached, after the top bar, at
+the lowest CPU priority (`nice -n 19`), logging to `/userdata/system/logs/gameslate-maps.log`.
+It reads the manifests of the plugins GameSlate installed, so it covers whatever games GameSlate
+ships:
+
+- a game whose input folders include a `roms/n64` folder is built from `/userdata/roms/n64`
+  (GameSlate picks its ROM by content);
+- `ship-of-harkinian` and `2ship2harkinian` are built from `ports/soh/oot.o2r` and
+  `ports/2s2h/mm.o2r`, once the port is set up;
+- anything else (a PC game's WAD or disc) is left to the phone.
+
+The maps go where the daemon serves them (`/userdata/system/.local/share/gameslate/local-assets`,
+the service's `HOME`), and it reads them from disk at each request, so they show without a
+restart. It runs whether GameSlate is on or off, so the maps are there when it's turned on.
+Each game is stamped (`system/n64mini/gameslate-maps.json`) with its plugin's version and its
+inputs' names, sizes and times, and isn't built again until one changes. A game with no ROM on the
+console ("0 assets to build") is stamped too; a failure isn't, so the next boot retries it. One
+run at a time (a lock); GameSlate itself skips maps already up to date, so a run cut short by a
+shutdown carries on where it stopped.
+
+Facts it rests on (the 43.1 VM, 2026-12-07, GameSlate v2.3.0: n64 plugin 0.44.0, shipofharkinian
+0.1.0; manifests vendored in `frontend/vendor/gameslate-2.3.0/`): the 11 N64 games with a ROM on
+the VM built in 154 s in all (Star Fox 64: 19 maps in 21 s), 18 MB; a game whose ROM is missing
+exits 1 after "0 assets to build"; 2 Ship 2 Harkinian's 331 maps took about half an hour on the
+VM. Ship of Harkinian's plugin also needs the Shipwright source once (it fetches it from GitHub and
+keeps it in `.local/share/gameslate/downloads`), so without a network SoH fails and is retried at
+each boot until there is one; the other games need nothing from the network (AC-S05).
+
+- **Status:** done (gate; harness: on the 43.1 VM, 2026-12-07, with the module and service installed, a boot started the build by itself a minute after boot, rebuilt Star Fox 64's 19 maps (deleted first), found the other 11 ROM games, SoH's 263 and 2S2H's 331 maps up to date, stamped all 19 games (the 6 with no ROM as nothing to build), and the next boot ran and built nothing)
+- **Verify:** gate, harness
+- **Tests:** `test_gameslate_maps.py::test_every_rom_game_of_the_plugins_is_built_from_the_rom_folder`, `test_gameslate_maps.py::test_a_game_is_built_once_for_what_is_on_the_console`, `test_gameslate_maps.py::test_a_new_plugin_version_builds_the_maps_again`, `test_gameslate_maps.py::test_the_extraction_runs_gameslates_own_command_at_the_lowest_priority`, `test_gameslate_maps.py::test_the_port_inputs_are_the_o2r_files_setup_leaves_in_each_port`, `test_gameslate_maps.py::test_main_does_nothing_without_gameslate_or_while_another_run_builds`, `test_gameslate_maps.py::test_every_boot_starts_the_maps_detached_after_the_top_bar`
+
 ## Decisions
 
 ### DEC-S1 (was OPEN-S1): New versions arrive on a USB stick

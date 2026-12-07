@@ -21,3 +21,7 @@ done
     >>/userdata/system/logs/n64mini-strip.log 2>&1
 /userdata/system/n64mini/python/n64mini/console/data/n64mini-topbar.sh \
     >>/userdata/system/logs/n64mini-topbar.log 2>&1 || true
+# AC-S12: GameSlate's maps, built from the console's own games in the background at the lowest CPU
+# priority (a game already built for what's on the console is skipped).
+setsid -f /userdata/system/n64mini/python/n64mini/console/data/n64mini.sh gameslate_maps \
+    </dev/null >>/userdata/system/logs/gameslate-maps.log 2>&1

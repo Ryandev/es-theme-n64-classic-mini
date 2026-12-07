@@ -60,6 +60,17 @@ that keeps working, reserve the console's IP address in your router's DHCP setti
 the router can hand it a new one after a restart, and GameSlate's saved settings on your phone
 stay with the old address.
 
+Which games it follows:
+- **N64 games in the emulator** (a card on its `[N64]` side) that GameSlate's `n64` plugin knows.
+  At every boot the console builds their maps from your own ROMs, in the background at low
+  priority, so the first boot after adding ROMs takes a few minutes before the maps are complete.
+- **Ship of Harkinian and 2 Ship 2 Harkinian:** GameSlate attaches to both, and the console builds
+  their maps from the ports' own files. But GameSlate's Zelda plugin (0.1.0) currently switches
+  itself off on its first look at the game, so it shows nothing for them yet. That's GameSlate's
+  to fix (`docs/ports.md`).
+- **The other ports** (the N64Recomp ports and SpaghettiKart) have no GameSlate plugin. To use
+  GameSlate with one of those games, flip its card to the emulator.
+
 ### Suspend Point List
 `D-Pad Down` on the carousel opens the four-slot drawer. The physical **Reset** button
 (`KEY_F13`) during a game saves a state and a screenshot, returns to the carousel and floats the
