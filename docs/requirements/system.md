@@ -258,7 +258,11 @@ bundle adds no data of its own (GameSlate's separate registry was dropped from t
 The service (`start`, `stop`, `status`) runs `node gameslate.mjs daemon` on port 4310 with
 GameSlate's web app from the folder above, restarts it if it dies, and logs to
 `/userdata/system/logs/gameslate.log`. GameSlate keeps its own settings in
-`/userdata/system/.config/gameslate` (the console's home folder), so they survive updates.
+`/userdata/system/.config/gameslate` (the console's home folder), so they survive updates. The
+service sets `HOME` to that folder itself: Batocera starts services at boot with `HOME=/`, whose
+files are gone after a reboot, so GameSlate made a new pairing token at every boot, not the one
+the panel's QR code reads (found on the 43.1 VM, 2026-12-07; with the fix, a reboot kept the
+token and the daemon's matched the panel's).
 **Setup never enables it:** it's off until the owner turns it on from the top bar.
 
 Facts it rests on (the 43.1 VM, 2026-12-04, GameSlate `ef9a7be` with Node v22.14.0):
@@ -275,7 +279,7 @@ Facts it rests on (the 43.1 VM, 2026-12-04, GameSlate `ef9a7be` with Node v22.14
 
 - **Status:** done (gate; harness: `frontend/run bundle` built GameSlate `ef9a7be` from a fresh checkout and fetched Node v22.14.0 against its sha256. On the 43.1 VM, 2026-12-04, setup installed all five components and left `system.services` as `n64mini`. Turned on from the top bar, the service ran the daemon and Batocera restarted it at boot; turned off, it stopped and was disabled)
 - **Verify:** gate, harness
-- **Tests:** `test_bundle.py::test_gameslate_ships_pinned_and_off`, `test_gameslate.py::test_the_service_starts_stops_and_reports_the_daemon`, `test_gameslate_pin.py::test_main_pins_a_release_that_matches_its_checksum`, `test_gameslate_pin.py::test_main_refuses_a_download_that_does_not_match`, `test_gameslate_pin.py::test_pinning_changes_only_gameslates_entry`
+- **Tests:** `test_bundle.py::test_gameslate_ships_pinned_and_off`, `test_gameslate.py::test_the_service_starts_stops_and_reports_the_daemon`, `test_gameslate.py::test_the_service_and_the_panel_agree_on_gameslates_config`, `test_gameslate_pin.py::test_main_pins_a_release_that_matches_its_checksum`, `test_gameslate_pin.py::test_main_refuses_a_download_that_does_not_match`, `test_gameslate_pin.py::test_pinning_changes_only_gameslates_entry`
 
 ### AC-S11: The console is called N64MINI on the network
 

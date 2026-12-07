@@ -105,8 +105,8 @@ Checked 2026-11-06 in each port's `.gitmodules` and Torch's README:
 
 | Port | Asset pipeline |
 |---|---|
-| Starship, SpaghettiKart, Ghostship, Ship of Harkinian | [HarbourMasters/Torch](https://github.com/HarbourMasters/Torch) (MIT), a submodule pinned per port |
-| 2 Ship 2 Harkinian | OTRExporter + ZAPDTR (the older pipeline; ZAPD also has a command line) |
+| Starship, SpaghettiKart, Ghostship | [HarbourMasters/Torch](https://github.com/HarbourMasters/Torch) (MIT), a submodule pinned per port |
+| Ship of Harkinian, 2 Ship 2 Harkinian | OTRExporter + ZAPDTR, linked into the game itself (corrected 2026-12-07: SoH 9.1.2's `.gitmodules` has no Torch) |
 
 Torch's README gives a plain command line, `./torch otr baserom.z64`. The Starship and Ghostship
 release zips ship the `config.yml` and `assets/` YAML it reads. So the likely route is: build Torch
@@ -137,7 +137,28 @@ dialog.
 SpaghettiKart drew Mario Kart 64's attract mode from the `mk64.o2r` built on the console, with
 no missing assets visible.
 
+**Proven for Ship of Harkinian 9.1.2 (2026-12-07, Batocera 43.1 VM), no converter to build:**
+
+- SoH links ZAPD into the game (`zapd_main`, `soh/soh/Extractor/Extract.cpp`). Given a ROM path,
+  `soh.elf <rom>` converts it with no dialog (`InitOTR` -> `RunFileStandalone`, which byte-swaps a
+  `.v64` and checks the CRC), unless the archive already exists (then it asks). It then asks "Run
+  Ship of Harkinian?"; with no display the box can't show, the answer isn't Yes, and it exits 0.
+- The command: `env -u DISPLAY SHIP_HOME=<dir> soh.elf <rom>`, from the release zip's AppImage
+  unpacked once (`soh.appimage --appimage-extract`: `usr/bin/soh.elf`, its `assets/`, `soh.o2r`,
+  `lib/`). It wrote `<dir>/oot.o2r` (33 MB) from the owner's US 1.2 `.v64` in 37 s, peak 392 MB,
+  on the 4-core, 4 GB VM. Its log has two `vtxDecl == nullptr!` lines and missing-offset warnings,
+  the same code the in-game extraction runs.
+- With `SHIP_HOME` holding that `oot.o2r`, SoH started with no dialog ("Adding Archive …/oot.o2r",
+  then its `soh.o2r") and drew Ocarina of Time's title screen.
+- It can't be run on the WSL PC as it stands: `soh.elf` links `libOpenGL.so.0` even to convert.
+- GameSlate v2.3.0 found it ("Attached directly to ship-of-harkinian"), but its `shipofharkinian`
+  plugin 0.1.0 switched itself off on its first poll ("broke a sandbox limit … poll:
+  interrupted"), twice, the VM nearly idle. That's GameSlate's to fix; until then GameSlate shows
+  nothing for SoH on the console.
+
 **Still open:**
+- 2 Ship 2 Harkinian 4.0.2 (the build GameSlate's Zelda plugin reads for Majora's Mask): the same
+  check, expected to pass the same way (same ZAPDTR/OTRExporter family).
 - Torch's only release is v1.0.0 (2024), so we build it, per port pin, and ship the binary in the
   bundle. Each HarbourMasters port pins its own Torch commit and needs its own check.
 - **Star Fox 64:** uses `Starfox64Recomp` 1.0.3 (`port:starfox64`) with the owner's US 1.1 dump

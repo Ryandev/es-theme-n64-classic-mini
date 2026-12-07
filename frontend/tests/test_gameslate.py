@@ -362,6 +362,13 @@ def _wait(done: Callable[[], bool], seconds: float = 10) -> None:
         time.sleep(0.05)
 
 
+def test_the_service_and_the_panel_agree_on_gameslates_config() -> None:
+    """The daemon writes its token where the panel's QR code reads it, by default."""
+    script = SERVICE.read_text(encoding="utf-8")
+    assert "home=${GAMESLATE_HOME:-/userdata/system}\n" in script
+    assert f"/userdata/{gs.DAEMON_CONFIG}" == "/userdata/system/.config/gameslate/config.json"
+
+
 def test_the_service_starts_stops_and_reports_the_daemon(tmp_path: Path) -> None:
     tools, run = tmp_path / "tools", tmp_path / "run"
     env = {
@@ -369,6 +376,8 @@ def test_the_service_starts_stops_and_reports_the_daemon(tmp_path: Path) -> None
         "N64MINI_TOOLS": str(tools),
         "N64MINI_RUN": str(run),
         "GAMESLATE_LOG": str(tmp_path / "logs/gameslate.log"),
+        "GAMESLATE_HOME": str(tmp_path / "home"),
+        "HOME": "/",  # as Batocera starts services at boot
     }
     assert _service(env, "bogus").returncode == 0  # Batocera may pass anything: nothing happens
     missing = _service(env, "start")
@@ -382,7 +391,7 @@ def test_the_service_starts_stops_and_reports_the_daemon(tmp_path: Path) -> None
     # A stand-in node: notes how it was run; dies the first time, then stays up like the daemon.
     node.write_text(
         "#!/bin/bash\n"
-        f'echo "$$ $GAMESLATE_PORT $GAMESLATE_WEB_DIR $*" >> {started}\n'
+        f'echo "$$ $HOME $GAMESLATE_PORT $GAMESLATE_WEB_DIR $*" >> {started}\n'
         f'[ "$(wc -l < {started})" -gt 1 ] || exit 7\n'
         "exec sleep 300\n"
     )
@@ -394,6 +403,7 @@ def test_the_service_starts_stops_and_reports_the_daemon(tmp_path: Path) -> None
     _wait(lambda: started.is_file() and len(started.read_text().splitlines()) == 2)
     first, second = (line.split() for line in started.read_text().splitlines())
     assert first[1:] == [
+        str(tmp_path / "home"),  # GameSlate's settings outlive a reboot, where the panel reads them
         "4310",
         str(tools / "gameslate/web"),
         str(tools / "gameslate/gameslate.mjs"),

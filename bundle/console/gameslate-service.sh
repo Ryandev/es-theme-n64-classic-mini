@@ -7,10 +7,16 @@
 # `start` returns at once and leaves a supervisor running in its own session: the supervisor
 # restarts the daemon if it dies (this script's `supervise`). `stop` ends that whole session.
 # `status` says whether it's up.
-# The N64MINI_TOOLS, N64MINI_RUN and GAMESLATE_LOG variables exist for the tests.
+# The N64MINI_TOOLS, N64MINI_RUN, GAMESLATE_LOG and GAMESLATE_HOME variables exist for the tests.
+#
+# GameSlate keeps its settings (its pairing token, plugin settings, last session) in
+# $HOME/.config/gameslate. Started at boot, a Batocera service has HOME=/, whose files don't
+# survive a reboot: a new pairing token each boot, and not the one the panel's QR code reads from
+# /userdata/system/.config/gameslate. So the daemon always gets root's home on /userdata.
 tools=${N64MINI_TOOLS:-/userdata/system/n64mini/tools}
 run=${N64MINI_RUN:-/var/run}
 log=${GAMESLATE_LOG:-/userdata/system/logs/gameslate.log}
+home=${GAMESLATE_HOME:-/userdata/system}
 pidfile=$run/gameslate.pid
 node=$tools/node/bin/node
 app=$tools/gameslate
@@ -31,7 +37,7 @@ start)
         exit 1
     fi
     mkdir -p "$(dirname "$log")" "$run"
-    export GAMESLATE_PORT=4310
+    export HOME=$home GAMESLATE_PORT=4310
     export GAMESLATE_WEB_DIR="$app/web"
     setsid bash "$0" supervise >>"$log" 2>&1 </dev/null &
     echo "$!" >"$pidfile"
