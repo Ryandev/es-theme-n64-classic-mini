@@ -20,13 +20,34 @@ fi
 # it. A TERM/INT/HUP sent to this script is passed on to the game, and the LED still goes red
 # (Gemini review #8): without the trap the game would be orphaned and the LED left green.
 python3 -m n64mini.console.led game || true
-"${command[@]}" <&0 &
+# bash starts a background job with SIGINT ignored, and a game would inherit that; the port's
+# exit is SIGINT, so it's restored (coreutils env 9.5 on Batocera 43.1). env execs: same pid.
+env --default-signal=INT "${command[@]}" <&0 &
 game=$!
-trap 'kill -TERM "$game" 2>/dev/null' TERM INT HUP
+# A port has no emulatorlauncher to give hotkeygen the game's exit action, so this does what
+# emulatorlauncher does (configgen utils/hotkeygen.py): a context for the game, and the default
+# one back after. Its `exit` runs n64mini-port-exit.sh, which stops the game with SIGINT: the
+# HarbourMasters ports ignore SIGTERM. The common keys (flip, Reset) stay on.
+port=0
+stop_signal=TERM
+pid_file="${N64MINI_PORT_PID:-/var/run/n64mini-port.pid}"
+if [ "${command[0]}" != emulatorlauncher ]; then
+    port=1
+    stop_signal=INT
+    echo "$game" >"$pid_file" || echo "n64mini-launch: cannot write $pid_file" >&2
+    data="$(dirname "$(readlink -f "$0")")"
+    hotkeygen --new-context n64mini-port "{\"exit\": \"$data/n64mini-port-exit.sh\"}" \
+        || echo "n64mini-launch: hotkeygen has no exit for the port" >&2
+fi
+trap 'kill -"$stop_signal" "$game" 2>/dev/null' TERM INT HUP
 status=0
 wait "$game" || status=$?
 while kill -0 "$game" 2>/dev/null; do  # a trapped signal ends `wait` early: wait for the game
     wait "$game" || status=$?
 done
+if [ "$port" = 1 ]; then
+    rm -f "$pid_file"
+    hotkeygen --default-context || true
+fi
 python3 -m n64mini.console.led menu || true
 exit "$status"

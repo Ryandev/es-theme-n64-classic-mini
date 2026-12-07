@@ -193,11 +193,14 @@ Zelda64Recomp):**
 - Both games ignore SIGTERM (SoH blocks it) and quit on SIGINT. Setup's stop still works (it
   kills after `STOP_GRACE`), but see the next point.
 
+**Quitting a port** (theme AC-T18): Batocera's exit (`hotkeygen` -> `batocera-es-swissknife
+--emukill`) looks for an `emulatorlauncher` process, which a port launch doesn't have, so the exit
+hotkey used to leave every port running. `n64mini-launch.sh` now gives hotkeygen the port's own
+`exit` action (`n64mini-port-exit.sh`: SIGINT once a second, SIGKILL after 10 s), and starts the
+game with SIGINT not ignored (bash ignores it in a background job). Checked on the VM 2026-12-07
+for 2S2H, SoH and SpaghettiKart.
+
 **Still open:**
-- **Quitting any port from the pad.** Batocera's exit (`hotkeygen` -> `batocera-es-swissknife
-  --emukill`) looks for an `emulatorlauncher` process, which a port launch doesn't have, so the
-  exit hotkey leaves every port running (seen with SoH; it applies to all of them). And
-  `n64mini-launch.sh` forwards SIGTERM, which these two ignore.
 - Torch's only release is v1.0.0 (2024), so we build it, per port pin, and ship the binary in the
   bundle. Each HarbourMasters port pins its own Torch commit and needs its own check.
 - **Star Fox 64:** uses `Starfox64Recomp` 1.0.3 (`port:starfox64`) with the owner's US 1.1 dump

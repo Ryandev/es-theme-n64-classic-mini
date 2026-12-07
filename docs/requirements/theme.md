@@ -479,11 +479,19 @@ a screenshot, ready to restore, as on the SNES Classic.
   incremental save states on. Each exit then becomes a new suspend point with its screenshot, and
   the savestate manager (AC-T13) lists them newest first and launches into one
   (`GuiSaveState.cpp`, engine fact 19).
-- **Port mode:** reset just exits; the port keeps its own in-game saves (AC-T15).
+- **Port mode:** reset just exits; the port keeps its own in-game saves (AC-T15). A port has no
+  emulatorlauncher, the process Batocera's own exit looks for, so `n64mini-launch.sh` gives
+  hotkeygen the port's `exit` action while it runs (`n64mini-port-exit.sh`), as emulatorlauncher
+  does for an emulator, and Reset runs it too. It sends SIGINT once a second until the game is
+  gone (the HarbourMasters ports don't quit on SIGTERM; 2 Ship 2 Harkinian only on a second
+  SIGINT), then SIGKILL after 10 s. On the VM on 2026-12-07, `hotkeygen --send exit` quit 2 Ship
+  2 Harkinian, Ship of Harkinian and SpaghettiKart in under 2 s each and `hotkeygen --send
+  n64mini-reset` quit 2 Ship 2 Harkinian, each time back to the carousel with the default hotkeys
+  restored. The N64Recomp ports can't start in the VM (no Vulkan), so they are checked on the X4.
 
 - **Status:** planned. On the Batocera 43.1 VM on 2026-11-11, pressing the Reset hotkey (F9, the same hotkeygen action as the RP2040's F13) in a running game staged `<rom>.pending` with its screenshot, quit the game and opened the `Suspend Point List` in Pending Save mode; `Start` resumed from it (`-state_slot 9 -state_filename <rom>.st9`); a second Reset staged the new state, not the resumed copy (B3); `C-Down` filed it to slot 1. The 2026-11-09 status claimed this earlier, but through hotkeygen the script deadlocked (it waited on keys hotkeygen couldn't read until the script returned); it now detaches. The physical button and RP2040 firmware `firmware/rp2040_reset/code.py` need the Radxa X4 hardware.
 - **Verify:** gate, engine, look
-- **Tests:** `test_reset.py::test_decide_distinguishes_emulator_and_port_when_a_game_runs`, `test_reset.py::test_stage_pending_stages_overflow_or_recent_slot_without_touching_saved_slots`, `test_reset.py::test_notify_suspend_drawer_and_cli_stage_open`, `test_reset.py::test_the_reset_command_returns_before_it_sends_keys_through_hotkeygen`, `test_reset.py::test_a_stale_resume_copy_is_not_staged_as_the_new_suspend_point`, `test_launch.py::test_an_unflipped_game_goes_to_emulatorlauncher_with_saves_pinned_to_slot_9`, `test_reset.py::test_pin_mupen_slot_updates_current_state_slot_when_present`, `test_bundle.py::test_the_reset_hotkey_maps_f13_to_the_reset_script`
+- **Tests:** `test_reset.py::test_decide_distinguishes_emulator_and_port_when_a_game_runs`, `test_reset.py::test_stage_pending_stages_overflow_or_recent_slot_without_touching_saved_slots`, `test_reset.py::test_notify_suspend_drawer_and_cli_stage_open`, `test_reset.py::test_the_reset_command_returns_before_it_sends_keys_through_hotkeygen`, `test_reset.py::test_a_stale_resume_copy_is_not_staged_as_the_new_suspend_point`, `test_launch.py::test_an_unflipped_game_goes_to_emulatorlauncher_with_saves_pinned_to_slot_9`, `test_reset.py::test_pin_mupen_slot_updates_current_state_slot_when_present`, `test_bundle.py::test_the_reset_hotkey_maps_f13_to_the_reset_script`, `test_reset.py::test_reset_in_port_mode_quits_the_port_with_sigint`, `test_launch.py::test_the_exit_hotkey_quits_a_port_and_the_default_hotkeys_come_back`, `test_launch.py::test_batocera_leaves_a_port_without_an_exit_so_the_wrapper_gives_it_one`
 
 **Testable on this machine:** the listing of suspend points with screenshots in the styled
 screen, using an `es_savestates.cfg` and correctly named state files in the sandbox. **Only on

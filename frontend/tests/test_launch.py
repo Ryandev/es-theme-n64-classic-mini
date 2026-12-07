@@ -19,7 +19,8 @@ from n64mini.console import engine as en
 from n64mini.console import launch as ln
 from n64mini.console import launch_animation as la
 from n64mini.console.flip import BADGE_DIR, MODES_FILE
-from n64mini.console.showcase import CARD
+from n64mini.console.showcase import CARD, load_catalog
+from n64mini.console.showcase import CATALOG as SHOWCASE_CATALOG
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -612,3 +613,152 @@ def test_consume_resume_args_and_decide_resume_slot(
     dec_explicit = ln.decide(explicit, roms, ports, catalog, resume_file=resume)
     assert dec_explicit["command"] == ["emulatorlauncher", *explicit, "-state_slot", "9"]
     assert resume.is_file()
+
+
+EXIT_SCRIPT = SCRIPT.with_name("n64mini-port-exit.sh")
+VENDOR_43 = Path(__file__).resolve().parents[1] / "vendor" / "batocera-43.1"
+
+
+def test_batocera_leaves_a_port_without_an_exit_so_the_wrapper_gives_it_one() -> None:
+    """Why the wrapper sets a hotkeys context for a port, from Batocera 43.1's own source."""
+    # Batocera's exit finds the game by its emulatorlauncher process, which a port doesn't have.
+    swissknife = (VENDOR_43 / "batocera-es-swissknife").read_text(encoding="utf-8")
+    assert "echo $(pgrep -f -n emulatorlauncher || echo 0)" in swissknife
+    # emulatorlauncher gives each game a context and restores the default after; the wrapper's
+    # two hotkeygen calls are the same ones.
+    configgen = (VENDOR_43 / "configgen-utils-hotkeygen").read_text(encoding="utf-8")
+    assert 'cmd = ["hotkeygen", "--new-context", hkc["name"], json.dumps(hkc["keys"])]' in configgen
+    assert 'subprocess.call(["hotkeygen", "--default-context"])' in configgen
+    wrapper = SCRIPT.read_text(encoding="utf-8")
+    assert "hotkeygen --new-context n64mini-port" in wrapper
+    assert "hotkeygen --default-context" in wrapper
+    # An action given as a string not starting KEY_ is a command, run when the key is released.
+    hotkeygen = (VENDOR_43 / "hotkeygen").read_text(encoding="utf-8")
+    assert 'if key_code_names[:4] == "KEY_":' in hotkeygen
+    assert "                    os.system(keys)" in hotkeygen
+
+
+def _port_console(tmp_path: Path, game_body: str) -> tuple[list[str], dict[str, str], Path]:
+    """Batocera's arguments for a game flipped to a port that runs ``game_body``, and its env."""
+    roms = tmp_path / "roms"
+    (roms / BADGE_DIR).mkdir(parents=True)
+    (roms / PORTED).write_bytes(b"")
+    _flip_to_port(roms)
+    title = next(g.title for g in load_catalog(SHOWCASE_CATALOG) if g.rom.search(PORTED))
+    game = tmp_path / "game.sh"
+    game.write_text("#!/bin/bash\n" + game_body)
+    game.chmod(0o755)
+    ports = tmp_path / "ports.json"
+    ports.write_text(json.dumps({title: [str(game)]}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    hotkeys = tmp_path / "hotkeygen.log"
+    fake = bin_dir / "hotkeygen"
+    fake.write_text(f'#!/bin/bash\nprintf "%s\\0" "$@" >> "{hotkeys}"\necho >> "{hotkeys}"\n')
+    fake.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{Path(sys.executable).parent}:{os.environ['PATH']}",
+        "N64MINI_PORT_PID": str(tmp_path / "port.pid"),
+        "N64MINI_PORT_GRACE": "3",
+        "N64MINI_SERIAL_DIR": str(tmp_path / "no-serial"),
+    }
+    return ["--ports", str(ports), *_args(roms)], env, hotkeys
+
+
+def _hotkeygen_calls(log: Path) -> list[list[str]]:
+    return [line.split("\0")[:-1] for line in log.read_text().splitlines() if line]
+
+
+def _wait_for(path: Path) -> None:
+    for _ in range(300):
+        if path.exists():
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"{path.name} never appeared")
+
+
+# How each kind of game answers SIGINT: (bash for its INT trap, signal it should end by).
+_ANSWERS = {
+    # Ship of Harkinian: quits on the first.
+    "first-sigint": ("trap 'touch \"{done}\"; exit 130' INT", "INT"),
+    # 2 Ship 2 Harkinian: lets the first go by and quits on a second (VM, 2026-12-07).
+    "second-sigint": (
+        "n=0; trap 'n=$((n+1)); [ $n -ge 2 ] && { touch \"{done}\"; exit 130; }' INT",
+        "INT",
+    ),
+    "never": ("trap '' INT", "KILL"),  # killed after the grace
+}
+
+
+@pytest.mark.parametrize("answer", list(_ANSWERS))
+def test_the_exit_hotkey_quits_a_port_and_the_default_hotkeys_come_back(
+    tmp_path: Path, answer: str
+) -> None:
+    """A port's exit (the pad's hotkey, or Reset) stops it with SIGINT, as the ports don't quit
+    on SIGTERM, sent until it's gone, then SIGKILL after the grace for one that never quits."""
+    started, interrupted = tmp_path / "started", tmp_path / "interrupted"
+    trap_int, gets = _ANSWERS[answer]
+    body = (
+        f"trap '' TERM\n{trap_int.replace('{done}', str(interrupted))}\n"
+        f'touch "{started}"\nfor _ in $(seq 300); do sleep 0.1; done\n'
+    )
+    args, env, hotkeys = _port_console(tmp_path, body)
+    err = tmp_path / "wrapper.err"
+    with err.open("w") as err_out:
+        proc = subprocess.Popen(  # its own group: a failure must not leave the game in pytest's
+            [str(SCRIPT), *args], env=env, stdout=err_out, stderr=err_out, start_new_session=True
+        )
+    try:
+        _wait_for(started)
+        _wait_for(hotkeys)  # set just after the game starts
+        new_context = _hotkeygen_calls(hotkeys)[0]
+        assert new_context[:2] == ["--new-context", "n64mini-port"]
+        exit_action = json.loads(new_context[2])["exit"]
+        assert Path(exit_action) == EXIT_SCRIPT.resolve()
+        pid = int(Path(env["N64MINI_PORT_PID"]).read_text())
+        os.kill(pid, 0)  # the recorded pid is the running game
+        # hotkeygen runs the action with os.system and reads no keys until it returns.
+        began = time.monotonic()
+        subprocess.run([exit_action], env=env, check=True, timeout=5)
+        assert time.monotonic() - began < 1
+        status = proc.wait(timeout=30)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+    assert status == (130 if gets == "INT" else 128 + signal.SIGKILL)  # bash: 128 + signal
+    assert interrupted.exists() == (gets == "INT")
+    assert _hotkeygen_calls(hotkeys)[1:] == [["--default-context"]]
+    assert not Path(env["N64MINI_PORT_PID"]).exists()
+
+
+def test_the_port_exit_does_nothing_when_no_port_runs(tmp_path: Path) -> None:
+    env = {**os.environ, "N64MINI_PORT_PID": str(tmp_path / "port.pid")}
+    assert subprocess.run([str(EXIT_SCRIPT)], env=env, check=False, timeout=5).returncode == 0
+    (tmp_path / "port.pid").write_text("not a pid\n")
+    result = subprocess.run(
+        [str(EXIT_SCRIPT)], env=env, capture_output=True, text=True, check=False, timeout=5
+    )
+    assert result.returncode == 1
+    assert "bad pid" in result.stderr
+
+
+def test_an_emulator_launch_leaves_the_hotkeys_to_emulatorlauncher(
+    console: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    roms, _, _ = console
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("emulatorlauncher", "hotkeygen"):
+        stub = bin_dir / name
+        stub.write_text(f'#!/bin/bash\necho "$0" >> "{tmp_path / "ran"}"\n')
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{Path(sys.executable).parent}:{os.environ['PATH']}",
+        "N64MINI_PORT_PID": str(tmp_path / "port.pid"),
+    }
+    subprocess.run([str(SCRIPT), *_args(roms)], env=env, check=True, timeout=30)
+    assert (tmp_path / "ran").read_text().split() == [str(bin_dir / "emulatorlauncher")]
+    assert not (tmp_path / "port.pid").exists()

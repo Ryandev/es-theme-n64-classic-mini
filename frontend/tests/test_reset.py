@@ -342,3 +342,38 @@ def test_the_reset_command_returns_before_it_sends_keys_through_hotkeygen(tmp_pa
 
 def _lines(path: Path) -> int:
     return len(path.read_text().splitlines()) if path.exists() else 0
+
+
+def test_reset_in_port_mode_quits_the_port_with_sigint(tmp_path: Path) -> None:
+    """The ports ignore SIGTERM, which Reset used to send (seen on the VM, 2026-12-07)."""
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    fake_python = shim / "python3"
+    fake_python.write_text('#!/bin/sh\ncase "$*" in *decide*) echo port ;; esac\n')
+    fake_python.chmod(0o755)
+    interrupted = tmp_path / "interrupted"
+    body = (
+        f"trap '' TERM; trap 'touch \"{interrupted}\"; exit 130' INT; "
+        "for _ in $(seq 300); do sleep 0.1; done"
+    )
+    game = subprocess.Popen(  # what n64mini-launch.sh starts: SIGINT not ignored
+        ["bash", "-c", body],
+        start_new_session=True,
+    )
+    try:
+        pid_file = tmp_path / "port.pid"
+        pid_file.write_text(f"{game.pid}\n")
+        env = {
+            **os.environ,
+            "PATH": f"{shim}:{os.environ['PATH']}",
+            "N64MINI_RESET_LOG": str(tmp_path / "reset.log"),
+            "N64MINI_PORT_PID": str(pid_file),
+        }
+        script = Path(rs.__file__).parent / "data" / "n64mini-reset.sh"
+        subprocess.run(["bash", str(script)], env=env, check=True, timeout=5)
+        assert game.wait(timeout=10) == 130
+    finally:
+        if game.poll() is None:
+            os.killpg(game.pid, 9)
+        game.wait()
+    assert interrupted.exists()

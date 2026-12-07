@@ -25,6 +25,15 @@ Files: es_systems_n64.xml is the <system> entry named n64 in /usr/share/emulatio
        from /etc/init.d/ of the same image, copied verbatim on 2026-12-05: how system.hostname in
        batocera.conf becomes the console's hostname at boot, and that a blank value leaves it to
        DHCP (system AC-S11).
+       hotkeygen is /usr/bin/hotkeygen (SHA-256
+       e5d2e541daf4f6686f2667ff96aef6cce32dab37780f99f2024bbe315ef1e7a8), configgen-utils-hotkeygen
+       is /usr/lib/python3.12/site-packages/configgen/utils/hotkeygen.py (SHA-256
+       504b83ccb5d95cbfdc86faf810af9d6bc7ce9c85a1b66de2debc79531eefed4b) and batocera-es-swissknife
+       is /usr/bin/batocera-es-swissknife (SHA-256
+       35faa92b702a8ba266c2c6d36d34b386b594c90fa90151058d95468bccff2a50), copied verbatim on
+       2026-12-07: how a game's hotkeys context is set and reset, that an action given as a command
+       runs when its key is released, and that Batocera's own exit only finds emulatorlauncher
+       (system AC-S04, theme AC-T18: quitting a port).
 Licence: COPYING is batocera.linux's own (raw.githubusercontent.com/batocera-linux/batocera.linux/
        master/COPYING, fetched 2026-11-11): LGPL-3.0-or-later except where a file says otherwise.
        These copies are test references only; nothing in this folder ships in the theme or bundle.

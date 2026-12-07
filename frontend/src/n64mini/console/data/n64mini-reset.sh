@@ -28,7 +28,7 @@ case "$mode" in
         python3 -m n64mini.console.reset open --since-ns "$since" "$@"
         ;;
     port)
-        hotkeygen --send exit
-        pkill -TERM -f /userdata/system/n64mini/ports/ || true
+        # The port's own exit (n64mini-launch.sh sets it): SIGINT, since the ports ignore SIGTERM.
+        "$(dirname "$(readlink -f "$0")")/n64mini-port-exit.sh"
         ;;
 esac
