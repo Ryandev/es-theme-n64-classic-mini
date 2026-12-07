@@ -10,6 +10,12 @@ set -uo pipefail
 bundle="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 engine=/etc/init.d/S31emulationstation
 setup() { PYTHONPATH="$bundle/python" python3 -m n64mini.console.setup "$bundle" "$@"; }
+# The running top-bar daemon keeps the code it started with, so after an update it's restarted
+# (it replaces the running one) to run the new package; once missed, it ran old code until reboot.
+restart_topbar() {
+    "${N64MINI_TOPBAR:-/userdata/system/n64mini/python/n64mini/console/data/n64mini-topbar.sh}" \
+        || true
+}
 bash "$bundle/console/boot-custom.sh" install || true
 rm -f "/userdata/roms/n64/Showcase or Full.n64mini"
 
@@ -22,7 +28,10 @@ setup --phase live --engine || status=1
 if ! pending="$(setup --phase stopped --pending)"; then
     exit 1
 fi
-[ -n "$pending" ] || exit "$status"
+if [ -z "$pending" ]; then
+    restart_topbar
+    exit "$status"
+fi
 "$engine" suspend
 for _ in $(seq 60); do
     pidof emulationstation >/dev/null || break
@@ -30,9 +39,10 @@ for _ in $(seq 60); do
 done
 if pidof emulationstation >/dev/null; then
     echo "update: the engine didn't stop; left for the next boot: $pending" >&2
+    restart_topbar
     exit 1
 fi
 setup --phase stopped || status=1
 timeout 10 "$engine" resume || { echo "update: the engine didn't resume" >&2; status=1; }
-/userdata/system/n64mini/python/n64mini/console/data/n64mini-topbar.sh || true
+restart_topbar
 exit "$status"

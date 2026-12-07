@@ -432,3 +432,51 @@ def test_booting_deletes_no_save_files(tmp_path: Path) -> None:
     removed = log.read_text().split() if log.exists() else []
     assert removed[0] == "-f"  # the shim ran, so the script reached its clean-up
     assert [p for p in removed[1:] if p.startswith("/userdata/")] == []
+
+
+@pytest.mark.parametrize("pending", ["", "theme"], ids=["live-only", "with-engine-stopped"])
+def test_an_update_restarts_the_top_bar_to_run_the_new_package(
+    tmp_path: Path, pending: str
+) -> None:
+    # Seen on the VM (2026-12-06): a package-only update left the daemon running the old code until
+    # a reboot, because only the engine-stopped path restarted it. Run the real script, with the
+    # engine and setup stood in for.
+    bundle = tmp_path / "bundle"
+    (bundle / "console").mkdir(parents=True)
+    (bundle / "update.sh").write_text((BUNDLE / "update.sh").read_text())
+    (bundle / "console" / "boot-custom.sh").write_text("exit 0\n")
+    calls = tmp_path / "calls.log"
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    stopped = tmp_path / "stopped"  # the engine is up until suspended
+    pending_out = f'case "$*" in *--pending*) echo "{pending}" ;; esac'
+    stand_ins = {
+        "pidof": f'echo pidof >> "{calls}"; [ ! -f "{stopped}" ]',
+        "python3": f'echo "setup $*" >> "{calls}"; {pending_out}; true',
+        "engine": f'echo "engine $1" >> "{calls}"; [ "$1" != suspend ] || touch "{stopped}"',
+        "timeout": 'shift; "$@"',
+        "topbar": f'echo topbar >> "{calls}"',
+    }
+    for name, body in stand_ins.items():
+        tool = shim / name
+        tool.write_text(f"#!/bin/bash\n{body}\n")
+        tool.chmod(0o755)
+    script = (
+        (bundle / "update.sh")
+        .read_text()
+        .replace("engine=/etc/init.d/S31emulationstation", f"engine={shim / 'engine'}")
+    )
+    (bundle / "update.sh").write_text(script)
+    env = {
+        **os.environ,
+        "PATH": f"{shim}:{os.environ['PATH']}",
+        "N64MINI_TOPBAR": str(shim / "topbar"),
+    }
+    result = subprocess.run(
+        ["bash", str(bundle / "update.sh")], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    ran = calls.read_text().splitlines()
+    assert ran[-1] == "topbar"
+    assert ran.count("topbar") == 1
+    assert ("engine suspend" in ran) == bool(pending)

@@ -55,7 +55,9 @@ the stick. In the VM it installed everything in one run.
 On every boot, `n64mini-setup` brings each component (settings, theme, launcher and
 `es_systems_n64.cfg`, hotkeys and the `game-selected` hook, each port) to the version in its
 manifest. A component already at that version is skipped, so a normal boot does nothing. What it
-installed, and at which version, is recorded on the console.
+installed, and at which version, is recorded on the console. An update run while the engine is up
+(`bundle/update.sh`) restarts the top-bar daemon at the end, so the new package runs at once
+rather than at the next boot (`test_bundle.py::test_an_update_restarts_the_top_bar_to_run_the_new_package`).
 
 - **Status:** done (gate; harness: with the stick in at boot, the service ran setup and skipped everything)
 - **Verify:** harness, console
