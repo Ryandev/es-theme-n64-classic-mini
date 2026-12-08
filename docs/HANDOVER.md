@@ -163,8 +163,8 @@ The owner's design (`highlight_1.png`), modelled on the NES/SNES Classic menu:
 - **Reference STEP & Variant cleanup (`cad/lib/step/` & `cad/lib/variant/`):**
   - `variant/n64_console.py` strips the external `NUS-002` power brick/cord, AV Multi-Out/RCA cable,
     and SolidWorks construction planes from `step/n64_console_raw.py` (`DEVIATIONS`).
-  - `variant/radxa_x4.py` strips all 6 tall through-hole headers (`USB3`, `USB2`, `RJ45`, `GPIO`,
-    `PoE`, `Fan`) from the 29-solid `step/radxa_x4.py`, and mounts the Radxa X4 **inverted**
+  - `variant/radxa_x4.py` strips all 6 tall through-hole parts (`USB3`, `USB2`, `RJ45`, `GPIO`,
+    `PoE`, and `J10 PWR-IN`, the unused 12 V input; the fan plugs into `CPU_FAN1`, which stays) from the 29-solid `step/radxa_x4.py`, and mounts the Radxa X4 **inverted**
     (`180 deg` roll about `+X` at `Z = 8.20 mm`, flush with the `+Y` rear wall at
     `RADXA_Y_CENTRE = 18.80 mm`) so its rear Micro-HDMI, USB-C PD power, and 3.5mm audio jacks
     protrude through the rear wall, and its N100 faces **UP (`+Z`)** into the top dome.
@@ -229,13 +229,17 @@ The owner's design (`highlight_1.png`), modelled on the NES/SNES Classic menu:
   buttons differently (B4).
 - The C-down mapping for the flip, which depends on how the actual controller reports its
   C-buttons (AC-T15).
-- The reset button that makes a suspend point (AC-T18).
+- The reset button that makes a suspend point (AC-T18), and quits a port (AC-S04).
+- The power LED: red in the menu, green in a game (C7).
 - The Vulkan ports and audio on the device.
+- GameSlate: the QR code pairs a phone, and the panel works on the console's IP.
 
-**Dev machine:**
+**Dev machine:** `frontend/run stick --image` needs `dosfstools` and `mtools` (installed on the
+owner's machine, 2026-12-08; elsewhere `sudo apt install dosfstools mtools`).
 
-- `dosfstools` and `mtools` are needed for `frontend/run stick --image`. The owner installs them
-  with `sudo apt install dosfstools mtools`.
+**Waiting on GameSlate:** its Zelda plugin (0.1.0) switches itself off on its first poll of the
+two Zelda ports, so it shows nothing for them until GameSlate fixes it
+([`docs/ports.md`](ports.md)).
 
 **Known limits, accepted:**
 
